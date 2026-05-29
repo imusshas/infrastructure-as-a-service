@@ -1,0 +1,73 @@
+{
+  "React Arrow Function (Named Export)": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "rafc",
+    "body": [
+      "export const ${1:${TM_FILENAME_BASE/(.*)/${1:/pascalcase}/}} = () => {",
+      "  return (",
+      "    <div>",
+      "      $0",
+      "    </div>",
+      "  )",
+      "}",
+    ],
+    "description": "React arrow function of file name with named export",
+  },
+
+  "React Arrow Function (Default Export)": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "rafcd",
+    "body": [
+      "const ${1:${TM_FILENAME_BASE/(.*)/${1:/pascalcase}/}} = () => {",
+      "  return (",
+      "    <div>",
+      "      $0",
+      "    </div>",
+      "  )",
+      "}",
+      "",
+      "export default $1",
+    ],
+    "description": "React arrow function of file name with default export",
+  },
+
+  "React Arrow Function with Props (Named Export)": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "rafcp",
+    "body": [
+      "type ${1:${TM_FILENAME_BASE/(.*)/${1:/pascalcase}/}}Props = {",
+      "  $2",
+      "}",
+      "",
+      "export const $1 = ({ $3 }: $1Props) => {",
+      "  return (",
+      "    <div>",
+      "      $0",
+      "    </div>",
+      "  )",
+      "}",
+    ],
+    "description": "React arrow function with props and named export",
+  },
+
+  "React Arrow Function with Props (Default Export)": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "rafcpd",
+    "body": [
+      "type ${1:${TM_FILENAME_BASE/(.*)/${1:/pascalcase}/}}Props = {",
+      "  $2",
+      "}",
+      "",
+      "const $1 = ({ $3 }: $1Props) => {",
+      "  return (",
+      "    <div>",
+      "      $0",
+      "    </div>",
+      "  )",
+      "}",
+      "",
+      "export default $1",
+    ],
+    "description": "React arrow function with props and default export",
+  },
+}

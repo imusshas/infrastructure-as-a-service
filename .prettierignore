@@ -1,0 +1,25 @@
+# Ignore version control directories:
+**/.git
+**/.svn
+**/.hg
+**/node_modules
+
+# Ignore logs and temp files:
+logs
+*.log
+temp
+*.tmp
+
+# Ignore test files:
+test/**/*
+
+# Ignore build files:
+dist/**/*
+build/**/*
+
+# Ignore system files:
+.DS_Store
+Thumbs.db
+
+# Ignore lock files:
+pnpm-lock.yaml

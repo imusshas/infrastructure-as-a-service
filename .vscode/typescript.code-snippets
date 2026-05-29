@@ -1,0 +1,45 @@
+{
+  "Arrow Function (Explicit Return)": {
+    "scope": "typescript",
+    "prefix": "afr",
+    "body": [
+      "export const ${1:${TM_FILENAME_BASE/(.*)/${1:/camelcase}/}} = (): ${2:E} => {",
+      "  $0",
+      "}",
+    ],
+    "description": "Arrow function with explicit return",
+  },
+
+  "Arrow Function with Props (Explicit Return)": {
+    "scope": "typescript",
+    "prefix": "afpr",
+    "body": [
+      "export const ${1:${TM_FILENAME_BASE/(.*)/${1:/camelcase}/}} = (props: ${2:T}): ${3:E} => {",
+      "  $0",
+      "}",
+    ],
+    "description": "Arrow function with props and explicit return",
+  },
+
+  "Async Arrow Function (Explicit Return)": {
+    "scope": "typescript",
+    "prefix": "aafr",
+    "body": [
+      "export const ${1:${TM_FILENAME_BASE/(.*)/${1:/camelcase}/}} = async (): Promise<${2:E}> => {",
+      "  $0",
+      "}",
+    ],
+    "description": "Async arrow function with explicit return",
+  },
+
+  "Async Arrow Function with Props (Explicit Return)": {
+    "scope": "typescript",
+    "prefix": "aafpr",
+    "body": [
+      "export const ${1:${TM_FILENAME_BASE/(.*)/${1:/camelcase}/}} = async (props: ${2:T}): Promise<${3:E}> => {",
+      "  $0",
+      "}",
+    ],
+    "description": "Async arrow function with props and explicit return",
+  },
+}
