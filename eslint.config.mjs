@@ -111,10 +111,15 @@ const eslintConfig = defineConfig([
         },
       ],
       'import/no-restricted-paths': [
-        // Empty rule ready to be used to block specific folders from importing from others.
+        // Rule to block specific folders from importing from others.
         'error',
         {
-          // zones: [],
+          zones: [
+            {
+              target: './src/components',
+              from: ['./src/app'],
+            },
+          ],
         },
       ],
     },
