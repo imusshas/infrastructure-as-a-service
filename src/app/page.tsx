@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 
-import { getAppStatus, getSystemLimits } from '@/dal'
+import { getAppStatus, getCacheFiles, getSystemLimits } from '@/dal'
 
 const System = async () => {
   const limits = await getSystemLimits()
@@ -38,6 +38,32 @@ const AppStatus = async () => {
   )
 }
 
+const CacheFiles = async () => {
+  const files = await getCacheFiles()
+
+  if (files.length === 0) {
+    return (
+      <div className="flex flex-col gap-2">
+        <h1 className="font-bitter text-2xl font-medium">Cache Files</h1>
+        <p className="text-accent text-center">No cache file found.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h1 className="font-bitter text-2xl font-medium">Cache Files</h1>
+      <ul>
+        {files.map((file) => (
+          <li key={file.name}>
+            {file.name} - {file.sizeMb} MB
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 const Home = () => {
   return (
     <section className="flex flex-col gap-12">
@@ -52,6 +78,12 @@ const Home = () => {
         <article className="border-border rounded-lg border p-6 shadow-md">
           <Suspense fallback={<div>Loading app status...</div>}>
             <AppStatus />
+          </Suspense>
+        </article>
+
+        <article className="border-border rounded-lg border p-6 shadow-md">
+          <Suspense fallback={<div>Loading cache files...</div>}>
+            <CacheFiles />
           </Suspense>
         </article>
       </section>

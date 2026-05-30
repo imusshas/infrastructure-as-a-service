@@ -134,3 +134,24 @@ export const getAppStatus = async (): Promise<AppState> => {
     }
   }
 }
+
+type CacheFile = {
+  name: string
+  sizeMb: string
+}
+
+export const getCacheFiles = async (): Promise<CacheFile[]> => {
+  if (!fs.existsSync(CACHE_DIR)) {
+    return []
+  }
+  const files = await fsp.readdir(CACHE_DIR)
+  const cacheFiles = []
+  for (const f of files) {
+    if (f.startsWith('.')) {
+      continue
+    }
+    const stat = await fsp.stat(path.join(CACHE_DIR, f))
+    cacheFiles.push({ name: f, sizeMb: (stat.size / (1024 * 1024)).toFixed(1) })
+  }
+  return cacheFiles
+}
