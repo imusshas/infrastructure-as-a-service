@@ -1,5 +1,10 @@
 import 'server-only'
+
+import { exec } from 'child_process'
+import fs from 'fs'
+import fsp from 'fs/promises'
 import path from 'path'
+import util from 'util'
 
 import si from 'systeminformation'
 
@@ -15,6 +20,7 @@ export const STATUS_FILE = path.join(BASE_DIR, 'status.json')
 // Utility Functions
 const GiB = 1024 ** 3
 const getGiB = (bytes: number): number => Math.floor(bytes / GiB)
+const execAsync = util.promisify(exec)
 
 type SystemLimits = {
   cpus: number
@@ -79,5 +85,52 @@ export const getSystemLimits = async (): Promise<SystemLimits> => {
     DISK_MINIMUM,
     RAM_MINIMUM,
     CPU_MINIMUM,
+  }
+}
+
+type AppState = {
+  vmState: string
+  message: string
+  progress: number
+  isProcessing: boolean
+}
+
+export const getAppStatus = async (): Promise<AppState> => {
+  try {
+    await fsp.mkdir(CACHE_DIR, { recursive: true })
+
+    let vmState = 'not_created'
+    if (fs.existsSync(LIMACTL)) {
+      const { stdout } = await execAsync(`${LIMACTL} list --json`)
+      const lines = stdout.trim().split('\n')
+      for (const line of lines) {
+        if (!line) {
+          continue
+        }
+        const data = JSON.parse(line)
+        if (data.name === INSTANCE_NAME) {
+          vmState = data.status
+          break
+        }
+      }
+    }
+
+    let statusData = {
+      message: 'Ready to Launch.',
+      progress: 0,
+      isProcessing: false,
+    }
+    if (fs.existsSync(STATUS_FILE)) {
+      statusData = JSON.parse(await fsp.readFile(STATUS_FILE, 'utf-8'))
+    }
+
+    return { vmState, ...statusData }
+  } catch {
+    return {
+      vmState: 'not_created',
+      message: 'Error reading state.',
+      progress: 0,
+      isProcessing: false,
+    }
   }
 }

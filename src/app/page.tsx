@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 
-import { getSystemLimits } from '@/dal'
+import { getAppStatus, getSystemLimits } from '@/dal'
 
 const System = async () => {
   const limits = await getSystemLimits()
@@ -25,13 +25,36 @@ const System = async () => {
   )
 }
 
+const AppStatus = async () => {
+  const { vmState, message, progress, isProcessing } = await getAppStatus()
+  return (
+    <div className="flex flex-col gap-2">
+      <h1 className="font-bitter text-2xl font-medium">App Status</h1>
+      <p>VM State: {vmState}</p>
+      <p>Message: {message}</p>
+      <p>Progress: {progress}%</p>
+      <p>Is Processing: {isProcessing ? 'Yes' : 'No'}</p>
+    </div>
+  )
+}
+
 const Home = () => {
   return (
-    <section className="flex flex-col gap-6">
+    <section className="flex flex-col gap-12">
       <h1 className="text-info">Infrastructure as a Service (IaaS)</h1>
-      <Suspense fallback={<div>Loading system information...</div>}>
-        <System />
-      </Suspense>
+      <section className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
+        <article className="border-border rounded-lg border p-6 shadow-md">
+          <Suspense fallback={<div>Loading system information...</div>}>
+            <System />
+          </Suspense>
+        </article>
+
+        <article className="border-border rounded-lg border p-6 shadow-md">
+          <Suspense fallback={<div>Loading app status...</div>}>
+            <AppStatus />
+          </Suspense>
+        </article>
+      </section>
     </section>
   )
 }
