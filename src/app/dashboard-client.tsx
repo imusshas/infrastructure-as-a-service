@@ -2,6 +2,12 @@
 
 import { useState, useSyncExternalStore, Dispatch, SetStateAction } from 'react'
 
+import {
+  deleteCacheFiles,
+  launchInstance,
+  stopInstance,
+  terminateInstance,
+} from '@/actions'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -55,7 +61,6 @@ const usePersistentState = <T,>(
   return [JSON.parse(storeValue), setValue]
 }
 
-// Global store reading directly from the backend SSE route
 let sseState = {
   vmState: 'not_created',
   message: 'Checking status...',
@@ -97,7 +102,6 @@ type CartControlProps = {
   isLocked: boolean
 }
 
-// Modular control UI for hardware configurations
 const IncDecControl = ({
   label,
   minMaxLabel,
@@ -194,6 +198,13 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
     getServerSSESnapshot,
   )
 
+  const safeRam = Math.min(Math.max(ram, limits.RAM_MINIMUM), limits.maxRam)
+  const safeCpu = Math.min(Math.max(cpu, limits.CPU_MINIMUM), limits.cpus)
+  const safeDisk = Math.min(
+    Math.max(disk, limits.DISK_MINIMUM),
+    limits.diskLimit,
+  )
+
   const executeDeleteCache = async () => {
     if (selectedCache.size === 0) {
       return
@@ -203,22 +214,22 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
         `Delete ${selectedCache.size} selected file(s)? This cannot be undone.`,
       )
     ) {
-      // Intended for future server action integration
+      await deleteCacheFiles(Array.from(selectedCache))
       setSelectedCache(new Set())
       setShowCache(false)
     }
   }
 
-  const handleLaunch = () => {
-    // Intended for future server action integration
+  const handleLaunch = async () => {
+    await launchInstance(os, safeCpu, safeRam, safeDisk)
   }
 
-  const handleStop = () => {
-    // Intended for future server action integration
+  const handleStop = async () => {
+    await stopInstance()
   }
 
-  const handleTerminate = () => {
-    // Intended for future server action integration
+  const handleTerminate = async () => {
+    await terminateInstance()
   }
 
   const handleOpenCache = (open: boolean) => {
@@ -230,24 +241,30 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
           setSelectedCache(new Set())
         })
         .catch(() => {
-          // Silenced specifically to comply with the strict no-console rule
+          return
         })
     }
     setShowCache(open)
   }
 
-  // Ensures state defaults never exceed the actual running constraints of the physical host
-  const safeRam = Math.min(Math.max(ram, limits.RAM_MINIMUM), limits.maxRam)
-  const safeCpu = Math.min(Math.max(cpu, limits.CPU_MINIMUM), limits.cpus)
-  const safeDisk = Math.min(
-    Math.max(disk, limits.DISK_MINIMUM),
-    limits.diskLimit,
-  )
+  const isHardwareIncapable = !limits.isHardwareCapable
 
-  const isLocked =
+  // The UI is fully green/complete ONLY when Lima says it's running AND the server action is totally finished
+  const isFullyRunning =
+    orchestrator.vmState === 'Running' && !orchestrator.isProcessing
+
+  // Inputs are locked if the VM exists at all, so users can't change RAM while the VM is stopped
+  const isInputsLocked =
     orchestrator.isProcessing ||
     orchestrator.vmState !== 'not_created' ||
-    !limits.isHardwareCapable
+    isHardwareIncapable
+
+  // Launch button is only locked if the VM is actually running or processing (Allows booting a 'Stopped' instance)
+  const isLaunchLocked =
+    orchestrator.isProcessing ||
+    (orchestrator.vmState !== 'not_created' &&
+      orchestrator.vmState !== 'Stopped') ||
+    isHardwareIncapable
 
   return (
     <Card className="glass-prominent relative mx-auto flex w-full max-w-xl flex-col gap-6">
@@ -262,7 +279,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
 
       <Card.Content className="flex flex-col gap-12">
         <div className="flex w-full flex-col gap-6">
-          {!limits.isHardwareCapable && (
+          {isHardwareIncapable && (
             <div className="bg-destructive-muted border-destructive/30 text-destructive flex flex-col gap-1.5 rounded-xl border p-4 text-sm">
               <span className="border-destructive/20 mb-1 border-b pb-1 font-bold">
                 Hardware Limitations Detected
@@ -291,7 +308,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
           <div className="w-full">
             <label
               htmlFor="ami-select"
-              className="text-foreground mb-1.5 block text-sm font-medium">
+              className="text-foreground block text-sm font-medium">
               Amazon Machine Image (AMI):
             </label>
             <Select
@@ -305,7 +322,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               }}
               value={os}
               onChange={(e) => setOs(e.target.value)}
-              disabled={isLocked}
+              disabled={isInputsLocked}
               shape="capsule">
               <option value="Ubuntu 24.04 LTS">Ubuntu 24.04 LTS</option>
               <option value="Ubuntu 22.04 LTS">Ubuntu 22.04 LTS</option>
@@ -324,7 +341,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               max={limits.maxRam}
               step={4}
               format={(v) => `${v} MB`}
-              isLocked={isLocked}
+              isLocked={isInputsLocked}
             />
 
             <Slider
@@ -333,7 +350,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               step={4}
               value={safeRam}
               onChange={(e) => setRam(Number(e.target.value))}
-              disabled={isLocked}
+              disabled={isInputsLocked}
               intent="info"
             />
           </div>
@@ -348,7 +365,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               max={limits.cpus}
               step={1}
               format={(v) => v}
-              isLocked={isLocked}
+              isLocked={isInputsLocked}
             />
           </div>
 
@@ -362,7 +379,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               max={limits.diskLimit}
               step={5}
               format={(v) => `${v} GiB`}
-              isLocked={isLocked}
+              isLocked={isInputsLocked}
             />
           </div>
         </div>
@@ -370,17 +387,19 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
         <div className="flex flex-col gap-3 md:flex-row">
           <Button
             intent={
-              ['Stopped', 'Running'].includes(orchestrator.vmState)
+              isFullyRunning || orchestrator.vmState === 'Stopped'
                 ? 'success'
                 : 'info'
             }
             className="flex-1"
             shape="capsule"
             onClick={handleLaunch}
-            disabled={isLocked}>
-            {orchestrator.vmState === 'Running'
+            disabled={isLaunchLocked}>
+            {isFullyRunning
               ? 'Instance Running'
-              : 'Launch Instance'}
+              : orchestrator.vmState === 'Stopped'
+                ? 'Boot Instance'
+                : 'Launch Instance'}
           </Button>
 
           <Button
@@ -450,7 +469,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
 
             <DrawerDescription>Select AMI files to delete:</DrawerDescription>
 
-            <div className="bg-surface-inset border-border/50 mb-6 flex-1 overflow-y-auto rounded-xl border p-4">
+            <div className="bg-surface-inset border-border/50 mb-4 flex-1 overflow-y-auto rounded-xl border p-4">
               {cacheFiles.length === 0 ? (
                 <p className="text-foreground-secondary text-sm">
                   No cached AMIs found on disk.
@@ -505,18 +524,15 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
       <Card.Footer className="mt-4 flex flex-col gap-1 p-0">
         <div className="bg-surface-inset h-2.5 w-full overflow-hidden rounded-full">
           <div
-            className={`h-full transition-all duration-300 ${orchestrator.vmState === 'Running' ? 'bg-success' : 'bg-info'}`}
+            className={`h-full transition-all duration-300 ${isFullyRunning ? 'bg-success' : 'bg-info'}`}
             style={{
-              width:
-                orchestrator.vmState === 'Running'
-                  ? '100%'
-                  : `${orchestrator.progress}%`,
+              width: isFullyRunning ? '100%' : `${orchestrator.progress}%`,
             }}
           />
         </div>
 
         <p
-          className={`text-center text-xs italic ${orchestrator.vmState === 'Running' ? 'text-success' : 'text-foreground-secondary'}`}>
+          className={`text-center text-xs italic ${isFullyRunning ? 'text-success' : 'text-foreground-secondary'}`}>
           {orchestrator.message}
         </p>
       </Card.Footer>
