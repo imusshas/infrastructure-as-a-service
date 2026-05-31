@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 
 import { DashboardClient } from '@/app/dashboard-client'
+import { DashboardSkeleton } from '@/app/dashboard-skeleton'
 import { getSystemLimits } from '@/dal'
 
 const DashboardLoader = async () => {
@@ -10,7 +11,7 @@ const DashboardLoader = async () => {
 
 const Home = () => {
   return (
-    <Suspense fallback={<div>Loading IaaS Dashboard...</div>}>
+    <Suspense fallback={<DashboardSkeleton />}>
       <DashboardLoader />
     </Suspense>
   )
