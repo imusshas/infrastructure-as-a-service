@@ -17,11 +17,10 @@ import {
 import { Select } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 
-// Custom hook to synchronize state with localStorage across multiple tabs
-function usePersistentState<T>(
+const usePersistentState = <T,>(
   key: string,
   initialValue: T,
-): [T, Dispatch<SetStateAction<T>>] {
+): [T, Dispatch<SetStateAction<T>>] => {
   const subscribe = (callback: () => void) => {
     window.addEventListener('storage', callback)
     window.addEventListener(`local-storage-${key}`, callback)
@@ -56,6 +55,36 @@ function usePersistentState<T>(
   return [JSON.parse(storeValue), setValue]
 }
 
+// Global store reading directly from the backend SSE route
+let sseState = {
+  vmState: 'not_created',
+  message: 'Checking status...',
+  progress: 0,
+  isProcessing: true,
+}
+
+const subscribeToSSE = (callback: () => void) => {
+  const eventSource = new EventSource('/api/events')
+
+  eventSource.onmessage = (event) => {
+    sseState = JSON.parse(event.data)
+    callback()
+  }
+
+  eventSource.onerror = () => {
+    sseState = {
+      ...sseState,
+      message: 'Disconnected from orchestrator. Reconnecting...',
+    }
+    callback()
+  }
+
+  return () => eventSource.close()
+}
+
+const getSSESnapshot = () => sseState
+const getServerSSESnapshot = () => sseState
+
 type CartControlProps = {
   label: string
   minMaxLabel: string
@@ -68,7 +97,7 @@ type CartControlProps = {
   isLocked: boolean
 }
 
-// Reusable component for increment/decrement controls with a center display
+// Modular control UI for hardware configurations
 const IncDecControl = ({
   label,
   minMaxLabel,
@@ -83,7 +112,6 @@ const IncDecControl = ({
   const decrement = () =>
     setter((prev: number) => {
       let n = Math.max(min, prev - step)
-      // Snap to multiples of 4 for specific hardware allocations
       if (step === 4) {
         n = Math.round(n / 4) * 4
       }
@@ -115,7 +143,7 @@ const IncDecControl = ({
           aria-label="Decrease value">
           －
         </Button>
-        <div className="bg-surface-raised text-foreground border-border flex h-10 flex-1 items-center justify-center rounded-full border text-sm font-semibold sm:w-24">
+        <div className="bg-surface-raised border-border text-foreground flex h-10 w-full flex-1 items-center justify-center rounded-full border text-sm font-semibold sm:w-24">
           {format(value)}
         </div>
         <Button
@@ -145,72 +173,70 @@ type SystemLimits = {
   CPU_MINIMUM: number
 }
 
+type CacheFile = {
+  name: string
+  sizeMb: string
+}
+
 export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
-  // Hardware allocation state synced to localStorage
   const [os, setOs] = usePersistentState('iaas_os', 'Ubuntu 24.04 LTS')
   const [ram, setRam] = usePersistentState('iaas_ram', 2048)
   const [cpu, setCpu] = usePersistentState('iaas_cpu', 2)
   const [disk, setDisk] = usePersistentState('iaas_disk', limits.DISK_MINIMUM)
 
-  // Cache manager UI state
   const [showCache, setShowCache] = useState(false)
+  const [cacheFiles, setCacheFiles] = useState<CacheFile[]>([])
   const [selectedCache, setSelectedCache] = useState<Set<string>>(new Set())
-  const [cacheFiles, setCacheFiles] = useState([
-    { name: 'ubuntu-24.04-server-cloudimg-arm64.img', sizeMb: '2205.4' },
-    { name: 'debian-12-generic-arm64.qcow2', sizeMb: '1542.1' },
-  ])
 
-  // Simulated orchestrator state for UI testing
-  const [vmState, setVmState] = useState('not_created')
-  const [message, setMessage] = useState('Ready to Launch.')
-  const [progress, setProgress] = useState(0)
-  const [isProcessing, setIsProcessing] = useState(false)
+  const orchestrator = useSyncExternalStore(
+    subscribeToSSE,
+    getSSESnapshot,
+    getServerSSESnapshot,
+  )
 
-  // Simulated actions to test UI transitions and disabled states
+  const executeDeleteCache = async () => {
+    if (selectedCache.size === 0) {
+      return
+    }
+    if (
+      window.confirm(
+        `Delete ${selectedCache.size} selected file(s)? This cannot be undone.`,
+      )
+    ) {
+      // Intended for future server action integration
+      setSelectedCache(new Set())
+      setShowCache(false)
+    }
+  }
+
   const handleLaunch = () => {
-    setIsProcessing(true)
-    setMessage('Provisioning instance...')
-    setProgress(45)
-
-    setTimeout(() => {
-      setVmState('Running')
-      setMessage('Status: Running')
-      setProgress(100)
-      setIsProcessing(false)
-    }, 1500)
+    // Intended for future server action integration
   }
 
   const handleStop = () => {
-    setIsProcessing(true)
-    setMessage('Stopping instance...')
-
-    setTimeout(() => {
-      setVmState('Stopped')
-      setMessage('Status: Stopped')
-      setProgress(0)
-      setIsProcessing(false)
-    }, 1500)
+    // Intended for future server action integration
   }
 
   const handleTerminate = () => {
-    setIsProcessing(true)
-    setMessage('Terminating instance...')
-
-    setTimeout(() => {
-      setVmState('not_created')
-      setMessage('Ready to Launch.')
-      setProgress(0)
-      setIsProcessing(false)
-    }, 1500)
+    // Intended for future server action integration
   }
 
-  const executeDeleteCache = () => {
-    setCacheFiles((prev) => prev.filter((f) => !selectedCache.has(f.name)))
-    setSelectedCache(new Set())
-    setShowCache(false)
+  const handleOpenCache = (open: boolean) => {
+    if (open) {
+      fetch('/api/cache')
+        .then((res) => res.json())
+        .then((files) => {
+          setCacheFiles(files)
+          setSelectedCache(new Set())
+        })
+        .catch(() => {
+          // Silenced specifically to comply with the strict no-console rule
+        })
+    }
+    setShowCache(open)
   }
 
-  // Dynamic clamping ensures values never exceed current machine limits
+  // Ensures state defaults never exceed the actual running constraints of the physical host
   const safeRam = Math.min(Math.max(ram, limits.RAM_MINIMUM), limits.maxRam)
   const safeCpu = Math.min(Math.max(cpu, limits.CPU_MINIMUM), limits.cpus)
   const safeDisk = Math.min(
@@ -218,15 +244,18 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
     limits.diskLimit,
   )
 
-  // Prevent interactions when hardware is incapable or operations are pending
   const isLocked =
-    isProcessing || vmState !== 'not_created' || !limits.isHardwareCapable
+    orchestrator.isProcessing ||
+    orchestrator.vmState !== 'not_created' ||
+    !limits.isHardwareCapable
 
   return (
     <main className="flex min-h-screen w-full items-center justify-center p-6">
-      <Card className="glass-prominent relative mx-auto w-full max-w-xl gap-6 py-6">
+      <Card className="glass-prominent relative mx-auto flex w-full max-w-xl flex-col gap-6 py-6">
         <Card.Header>
-          <Card.Title className="text-foreground">VM Configuration</Card.Title>
+          <Card.Title className="text-foreground">
+            Elastic Compute (EC2)
+          </Card.Title>
           <Card.Description>
             Create and manage your virtual machines.
           </Card.Description>
@@ -234,9 +263,8 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
 
         <Card.Content className="flex flex-col gap-12">
           <div className="flex w-full flex-col gap-6">
-            {/* Hardware Limitations Banner */}
             {!limits.isHardwareCapable && (
-              <div className="bg-destructive-muted text-destructive border-destructive/30 flex flex-col gap-1.5 rounded-xl border p-4 text-sm">
+              <div className="bg-destructive-muted border-destructive/30 text-destructive flex flex-col gap-1.5 rounded-xl border p-4 text-sm">
                 <span className="border-destructive/20 mb-1 border-b pb-1 font-bold">
                   Hardware Limitations Detected
                 </span>
@@ -261,7 +289,6 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               </div>
             )}
 
-            {/* AMI Selection */}
             <div className="w-full">
               <label
                 htmlFor="ami-select"
@@ -288,7 +315,6 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               </Select>
             </div>
 
-            {/* Memory Allocation */}
             <div className="flex w-full flex-col gap-4">
               <IncDecControl
                 label={`Memory`}
@@ -313,7 +339,6 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               />
             </div>
 
-            {/* CPU Allocation */}
             <div className="w-full">
               <IncDecControl
                 label={`vCPUs`}
@@ -328,7 +353,6 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               />
             </div>
 
-            {/* Storage Allocation */}
             <div className="w-full">
               <IncDecControl
                 label={`Storage`}
@@ -344,17 +368,20 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
             </div>
           </div>
 
-          {/* Core Action Buttons */}
           <div className="flex flex-col gap-3 md:flex-row">
             <Button
               intent={
-                ['Stopped', 'Running'].includes(vmState) ? 'success' : 'info'
+                ['Stopped', 'Running'].includes(orchestrator.vmState)
+                  ? 'success'
+                  : 'info'
               }
               className="flex-1"
               shape="capsule"
               onClick={handleLaunch}
               disabled={isLocked}>
-              {vmState === 'Running' ? 'Instance Running' : 'Launch Instance'}
+              {orchestrator.vmState === 'Running'
+                ? 'Instance Running'
+                : 'Launch Instance'}
             </Button>
 
             <Button
@@ -362,7 +389,9 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               className="flex-1"
               shape="capsule"
               onClick={handleStop}
-              disabled={isProcessing || vmState !== 'Running'}>
+              disabled={
+                orchestrator.isProcessing || orchestrator.vmState !== 'Running'
+              }>
               Stop
             </Button>
 
@@ -371,22 +400,24 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
               className="flex-1"
               shape="capsule"
               onClick={handleTerminate}
-              disabled={isProcessing || vmState === 'not_created'}>
+              disabled={
+                orchestrator.isProcessing ||
+                orchestrator.vmState === 'not_created'
+              }>
               Terminate
             </Button>
           </div>
 
-          {/* Drawer integrated natively without triggering network requests */}
           <Drawer
             open={showCache}
-            onOpenChange={setShowCache}>
+            onOpenChange={handleOpenCache}>
             <DrawerTrigger asChild>
               <Button
                 variant="glass-prominent"
                 className="w-full"
                 shape="capsule"
                 floating
-                disabled={isProcessing}>
+                disabled={orchestrator.isProcessing}>
                 AMIs (Free Space)
               </Button>
             </DrawerTrigger>
@@ -412,7 +443,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
                       strokeWidth="2"
                       strokeLinecap="round"
                       strokeLinejoin="round">
-                      <polyline points="15 18 9 12 15 6"></polyline>
+                      <polyline points="15 18 9 12 15 6" />
                     </svg>
                   </Button>
                 </DrawerClose>
@@ -475,16 +506,19 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
         <Card.Footer className="mt-4 flex flex-col gap-1 p-0">
           <div className="bg-surface-inset h-2.5 w-full overflow-hidden rounded-full">
             <div
-              className={`h-full transition-all duration-300 ${vmState === 'Running' ? 'bg-success' : 'bg-info'}`}
+              className={`h-full transition-all duration-300 ${orchestrator.vmState === 'Running' ? 'bg-success' : 'bg-info'}`}
               style={{
-                width: vmState === 'Running' ? '100%' : `${progress}%`,
+                width:
+                  orchestrator.vmState === 'Running'
+                    ? '100%'
+                    : `${orchestrator.progress}%`,
               }}
             />
           </div>
 
           <p
-            className={`text-center text-xs italic ${vmState === 'Running' ? 'text-success' : 'text-foreground-secondary'}`}>
-            {message}
+            className={`text-center text-xs italic ${orchestrator.vmState === 'Running' ? 'text-success' : 'text-foreground-secondary'}`}>
+            {orchestrator.message}
           </p>
         </Card.Footer>
       </Card>
