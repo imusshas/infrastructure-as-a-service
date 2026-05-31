@@ -521,7 +521,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
         </Drawer>
       </Card.Content>
 
-      <Card.Footer className="mt-4 flex flex-col gap-1 p-0">
+      <Card.Footer className="flex flex-col gap-1 p-0">
         <div className="bg-surface-inset h-2.5 w-full overflow-hidden rounded-full">
           <div
             className={`h-full transition-all duration-300 ${isFullyRunning ? 'bg-success' : 'bg-info'}`}
