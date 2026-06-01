@@ -1,6 +1,13 @@
 'use client'
 
-import { useSyncExternalStore, Dispatch, SetStateAction } from 'react'
+import {
+  useState,
+  useSyncExternalStore,
+  useOptimistic,
+  startTransition,
+  Dispatch,
+  SetStateAction,
+} from 'react'
 
 import {
   launchInstance,
@@ -89,10 +96,48 @@ export const DashboardClient = ({
     initialLimits.DISK_MINIMUM,
   )
 
-  const { instances, limits: dynamicLimits } = useSyncExternalStore(
-    subscribeToSSE,
-    getSSESnapshot,
-    getServerSSESnapshot,
+  const [isMutating, setIsMutating] = useState(false)
+
+  const { instances: sseInstances, limits: dynamicLimits } =
+    useSyncExternalStore(subscribeToSSE, getSSESnapshot, getServerSSESnapshot)
+
+  // Optimistic UI Wrapper: Instantly updates the screen before the server responds
+  const [optimisticInstances, addOptimisticUpdate] = useOptimistic(
+    sseInstances,
+    (
+      state: InstanceData[],
+      update: { action: 'start' | 'stop' | 'terminate'; id: string },
+    ) => {
+      switch (update.action) {
+        case 'terminate':
+          // Instantly hide the ghost UI row
+          return state.filter((inst) => inst.id !== update.id)
+        case 'start':
+          return state.map((inst) =>
+            inst.id === update.id
+              ? {
+                  ...inst,
+                  state: 'Starting',
+                  isProcessing: true,
+                  message: 'Booting instance...',
+                }
+              : inst,
+          )
+        case 'stop':
+          return state.map((inst) =>
+            inst.id === update.id
+              ? {
+                  ...inst,
+                  state: 'Stopping',
+                  isProcessing: true,
+                  message: 'Stopping Instance...',
+                }
+              : inst,
+          )
+        default:
+          return state
+      }
+    },
   )
 
   const activeLimits = dynamicLimits ?? initialLimits
@@ -111,25 +156,49 @@ export const DashboardClient = ({
   )
 
   const handleLaunch = async () => {
-    await launchInstance(os, safeCpu, safeRam, safeDisk)
+    setIsMutating(true)
+    try {
+      await launchInstance(os, safeCpu, safeRam, safeDisk)
+    } finally {
+      setIsMutating(false)
+    }
   }
 
   const handleStart = async (id: string) => {
-    await startInstance(id)
+    startTransition(() => addOptimisticUpdate({ action: 'start', id }))
+    setIsMutating(true)
+    try {
+      await startInstance(id)
+    } finally {
+      setIsMutating(false)
+    }
   }
 
   const handleStop = async (id: string) => {
-    await stopInstance(id)
+    startTransition(() => addOptimisticUpdate({ action: 'stop', id }))
+    setIsMutating(true)
+    try {
+      await stopInstance(id)
+    } finally {
+      setIsMutating(false)
+    }
   }
 
   const handleTerminate = async (id: string) => {
-    await terminateInstance(id)
+    startTransition(() => addOptimisticUpdate({ action: 'terminate', id }))
+    setIsMutating(true)
+    try {
+      await terminateInstance(id)
+    } finally {
+      setIsMutating(false)
+    }
   }
 
   const isHardwareIncapable = !activeLimits.isHardwareCapable
 
-  // The global mutex lock. If any instance is busy, lock the dashboard UI.
-  const isGlobalProcessing = instances.some((inst) => inst.isProcessing)
+  // Lock the UI if the user clicked a button OR if the optimistic array shows processing
+  const isGlobalProcessing =
+    isMutating || optimisticInstances.some((inst) => inst.isProcessing)
 
   return (
     <section
@@ -166,7 +235,7 @@ export const DashboardClient = ({
       </div>
 
       <InstanceTable
-        instances={instances}
+        instances={optimisticInstances}
         isGlobalProcessing={isGlobalProcessing}
         onStart={handleStart}
         onStop={handleStop}
