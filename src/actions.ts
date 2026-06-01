@@ -1,7 +1,6 @@
 'use server'
 
 import { exec, spawn } from 'child_process'
-import { randomUUID } from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import { IncomingMessage } from 'http'
@@ -142,13 +141,12 @@ export async function terminateInstance(id: string): Promise<void> {
 }
 
 export async function launchInstance(
+  id: string, // ID is now supplied directly by the client
   osName: string,
   cpus: number,
   ram: number,
   disk: number,
 ): Promise<void> {
-  const id = `ec2-${randomUUID().slice(0, 8)}`
-
   await updateStatus(id, {
     os: osName,
     cpus,

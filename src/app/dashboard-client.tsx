@@ -101,17 +101,38 @@ export const DashboardClient = ({
   const { instances: sseInstances, limits: dynamicLimits } =
     useSyncExternalStore(subscribeToSSE, getSSESnapshot, getServerSSESnapshot)
 
-  // Optimistic UI Wrapper: Instantly updates the screen before the server responds
   const [optimisticInstances, addOptimisticUpdate] = useOptimistic(
     sseInstances,
     (
       state: InstanceData[],
-      update: { action: 'start' | 'stop' | 'terminate'; id: string },
+      update: {
+        action: 'start' | 'stop' | 'terminate' | 'launch'
+        id: string
+        payload?: InstanceData
+      },
     ) => {
       switch (update.action) {
+        case 'launch':
+          if (update.payload) {
+            // FIX: Check if the SSE stream has already delivered this instance
+            const alreadyExists = state.some((inst) => inst.id === update.id)
+            if (alreadyExists) {
+              return state
+            }
+            return [...state, update.payload]
+          }
+          return state
         case 'terminate':
-          // Instantly hide the ghost UI row
-          return state.filter((inst) => inst.id !== update.id)
+          return state.map((inst) =>
+            inst.id === update.id
+              ? {
+                  ...inst,
+                  state: 'Terminating',
+                  isProcessing: true,
+                  message: 'Terminating Instance...',
+                }
+              : inst,
+          )
         case 'start':
           return state.map((inst) =>
             inst.id === update.id
@@ -155,48 +176,78 @@ export const DashboardClient = ({
     activeLimits.diskLimit,
   )
 
-  const handleLaunch = async () => {
-    setIsMutating(true)
-    try {
-      await launchInstance(os, safeCpu, safeRam, safeDisk)
-    } finally {
-      setIsMutating(false)
-    }
+  const handleLaunch = () => {
+    const generatedId = `ec2-${Math.random().toString(36).substring(2, 10)}`
+
+    startTransition(async () => {
+      addOptimisticUpdate({
+        action: 'launch',
+        id: generatedId,
+        payload: {
+          id: generatedId,
+          os,
+          cpus: safeCpu,
+          ram: safeRam,
+          disk: safeDisk,
+          state: 'Provisioning',
+          message: 'Initializing...',
+          progress: 0,
+          isProcessing: true,
+        },
+      })
+
+      setIsMutating(true)
+      try {
+        await launchInstance(generatedId, os, safeCpu, safeRam, safeDisk)
+      } finally {
+        setIsMutating(false)
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    })
   }
 
-  const handleStart = async (id: string) => {
-    startTransition(() => addOptimisticUpdate({ action: 'start', id }))
-    setIsMutating(true)
-    try {
-      await startInstance(id)
-    } finally {
-      setIsMutating(false)
-    }
+  const handleStart = (id: string) => {
+    startTransition(async () => {
+      addOptimisticUpdate({ action: 'start', id })
+      setIsMutating(true)
+      try {
+        await startInstance(id)
+      } finally {
+        setIsMutating(false)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    })
   }
 
-  const handleStop = async (id: string) => {
-    startTransition(() => addOptimisticUpdate({ action: 'stop', id }))
-    setIsMutating(true)
-    try {
-      await stopInstance(id)
-    } finally {
-      setIsMutating(false)
-    }
+  const handleStop = (id: string) => {
+    startTransition(async () => {
+      addOptimisticUpdate({ action: 'stop', id })
+      setIsMutating(true)
+      try {
+        await stopInstance(id)
+      } finally {
+        setIsMutating(false)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    })
   }
 
-  const handleTerminate = async (id: string) => {
-    startTransition(() => addOptimisticUpdate({ action: 'terminate', id }))
-    setIsMutating(true)
-    try {
-      await terminateInstance(id)
-    } finally {
-      setIsMutating(false)
-    }
+  const handleTerminate = (id: string) => {
+    startTransition(async () => {
+      addOptimisticUpdate({ action: 'terminate', id })
+      setIsMutating(true)
+      try {
+        await terminateInstance(id)
+      } finally {
+        setIsMutating(false)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    })
   }
 
   const isHardwareIncapable = !activeLimits.isHardwareCapable
 
-  // Lock the UI if the user clicked a button OR if the optimistic array shows processing
   const isGlobalProcessing =
     isMutating || optimisticInstances.some((inst) => inst.isProcessing)
 

@@ -28,7 +28,7 @@ export type LaunchDrawerProps = {
   setCpu: Dispatch<SetStateAction<number>>
   safeDisk: number
   setDisk: Dispatch<SetStateAction<number>>
-  onLaunch: () => Promise<void>
+  onLaunch: () => void
   isHardwareIncapable: boolean
   isGlobalProcessing: boolean
 }

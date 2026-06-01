@@ -15,9 +15,9 @@ import {
 export type InstanceTableProps = {
   instances: InstanceData[]
   isGlobalProcessing: boolean
-  onStart: (id: string) => Promise<void>
-  onStop: (id: string) => Promise<void>
-  onTerminate: (id: string) => Promise<void>
+  onStart: (id: string) => void
+  onStop: (id: string) => void
+  onTerminate: (id: string) => void
 }
 
 export const InstanceTable = ({
