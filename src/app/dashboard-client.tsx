@@ -22,6 +22,14 @@ import {
 } from '@/components/ui/drawer'
 import { Select } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 
 const usePersistentState = <T,>(
   key: string,
@@ -189,6 +197,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
   const [disk, setDisk] = usePersistentState('iaas_disk', limits.DISK_MINIMUM)
 
   const [showCache, setShowCache] = useState(false)
+  const [showLaunchDrawer, setShowLaunchDrawer] = useState(false)
   const [cacheFiles, setCacheFiles] = useState<CacheFile[]>([])
   const [selectedCache, setSelectedCache] = useState<Set<string>>(new Set())
 
@@ -221,6 +230,7 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
   }
 
   const handleLaunch = async () => {
+    setShowLaunchDrawer(false)
     await launchInstance(os, safeCpu, safeRam, safeDisk)
   }
 
@@ -249,293 +259,410 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
 
   const isHardwareIncapable = !limits.isHardwareCapable
 
-  // The UI is fully green/complete ONLY when Lima says it's running AND the server action is totally finished
   const isFullyRunning =
     orchestrator.vmState === 'Running' && !orchestrator.isProcessing
 
-  // Inputs are locked if the VM exists at all, so users can't change RAM while the VM is stopped
-  const isInputsLocked =
-    orchestrator.isProcessing ||
-    orchestrator.vmState !== 'not_created' ||
-    isHardwareIncapable
-
-  // Launch button is only locked if the VM is actually running or processing (Allows booting a 'Stopped' instance)
-  const isLaunchLocked =
-    orchestrator.isProcessing ||
-    (orchestrator.vmState !== 'not_created' &&
-      orchestrator.vmState !== 'Stopped') ||
-    isHardwareIncapable
+  // Mock array mapping the singleton state to act like a list of VMs
+  const instances =
+    orchestrator.vmState === 'not_created' && !orchestrator.isProcessing
+      ? []
+      : [
+          {
+            id: 'local-ec2',
+            os,
+            cpus: safeCpu,
+            ram: safeRam,
+            disk: safeDisk,
+            state: orchestrator.vmState,
+            message: orchestrator.message,
+            progress: orchestrator.progress,
+            isProcessing: orchestrator.isProcessing,
+          },
+        ]
 
   return (
-    <Card className="glass-prominent relative mx-auto flex w-full max-w-xl flex-col gap-6">
-      <Card.Header>
-        <Card.Title className="text-foreground">
-          Elastic Compute (EC2)
-        </Card.Title>
-        <Card.Description>
-          Create and manage your virtual machines.
-        </Card.Description>
-      </Card.Header>
-
-      <Card.Content className="flex flex-col gap-12">
-        <div className="flex w-full flex-col gap-6">
-          {isHardwareIncapable && (
-            <div className="bg-destructive-muted border-destructive/30 text-destructive flex flex-col gap-1.5 rounded-xl border p-4 text-sm">
-              <span className="border-destructive/20 mb-1 border-b pb-1 font-bold">
-                Hardware Limitations Detected
-              </span>
-              {!limits.hasEnoughSpace && (
-                <span>
-                  • Insufficient disk space (Requires {limits.DISK_MINIMUM} GB
-                  safe overhead).
-                </span>
-              )}
-              {!limits.hasEnoughRam && (
-                <span>
-                  • Insufficient memory (Requires {limits.RAM_MINIMUM} MB safe
-                  overhead).
-                </span>
-              )}
-              {!limits.hasEnoughCpu && (
-                <span>
-                  • Insufficient CPU cores (Requires at least{' '}
-                  {limits.CPU_MINIMUM} core).
-                </span>
-              )}
-            </div>
-          )}
-
-          <div className="w-full">
-            <label
-              htmlFor="ami-select"
-              className="text-foreground block text-sm font-medium">
-              Amazon Machine Image (AMI):
-            </label>
-            <Select
-              id="ami-select"
-              name="ami-select"
-              aria-label="Select Operating System"
-              error={false}
-              required={false}
-              onBlur={() => {
-                return
-              }}
-              value={os}
-              onChange={(e) => setOs(e.target.value)}
-              disabled={isInputsLocked}
-              shape="capsule">
-              <option value="Ubuntu 24.04 LTS">Ubuntu 24.04 LTS</option>
-              <option value="Ubuntu 22.04 LTS">Ubuntu 22.04 LTS</option>
-              <option value="Debian 12">Debian 12</option>
-              <option value="AlmaLinux 9">AlmaLinux 9</option>
-            </Select>
-          </div>
-
-          <div className="flex w-full flex-col gap-4">
-            <IncDecControl
-              label={`Memory`}
-              minMaxLabel={`(Min ${limits.RAM_MINIMUM} MB, Max ${limits.maxRam} MB):`}
-              value={safeRam}
-              setter={setRam}
-              min={limits.RAM_MINIMUM}
-              max={limits.maxRam}
-              step={4}
-              format={(v) => `${v} MB`}
-              isLocked={isInputsLocked}
-            />
-
-            <Slider
-              min={limits.RAM_MINIMUM}
-              max={limits.maxRam}
-              step={4}
-              value={safeRam}
-              onChange={(e) => setRam(Number(e.target.value))}
-              disabled={isInputsLocked}
-              intent="info"
-            />
-          </div>
-
-          <div className="w-full">
-            <IncDecControl
-              label={`vCPUs`}
-              minMaxLabel={`(Min ${limits.CPU_MINIMUM}, Max ${limits.cpus}):`}
-              value={safeCpu}
-              setter={setCpu}
-              min={limits.CPU_MINIMUM}
-              max={limits.cpus}
-              step={1}
-              format={(v) => v}
-              isLocked={isInputsLocked}
-            />
-          </div>
-
-          <div className="w-full">
-            <IncDecControl
-              label={`Storage`}
-              minMaxLabel={`(Min ${limits.DISK_MINIMUM} GiB, Max ${limits.diskLimit} GiB):`}
-              value={safeDisk}
-              setter={setDisk}
-              min={limits.DISK_MINIMUM}
-              max={limits.diskLimit}
-              step={5}
-              format={(v) => `${v} GiB`}
-              isLocked={isInputsLocked}
-            />
-          </div>
+    <section
+      aria-labelledby="dashboard-title"
+      className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6">
+      <div className="flex w-full flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+        <div>
+          <h2
+            id="dashboard-title"
+            className="font-bitter text-foreground text-2xl font-bold tracking-tight">
+            Elastic Compute (EC2)
+          </h2>
+          <p className="text-foreground-secondary text-sm">
+            Manage your local virtual machines.
+          </p>
         </div>
+        <div className="flex items-center gap-3">
+          <Drawer
+            open={showCache}
+            onOpenChange={handleOpenCache}>
+            <DrawerTrigger asChild>
+              <Button
+                variant="glass"
+                shape="capsule">
+                Manage AMIs
+              </Button>
+            </DrawerTrigger>
+            <DrawerContent
+              onOpenAutoFocus={(e) => e.preventDefault()}
+              onCloseAutoFocus={(e) => e.preventDefault()}>
+              <DrawerHeader>
+                <DrawerTitle>Manage Cached AMIs</DrawerTitle>
+                <DrawerClose asChild>
+                  <Button
+                    variant="glass"
+                    size="icon"
+                    shape="rounded"
+                    aria-label="Close menu">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round">
+                      <polyline points="15 18 9 12 15 6" />
+                    </svg>
+                  </Button>
+                </DrawerClose>
+              </DrawerHeader>
 
-        <div className="flex flex-col gap-3 md:flex-row">
-          <Button
-            intent={
-              isFullyRunning || orchestrator.vmState === 'Stopped'
-                ? 'success'
-                : 'info'
-            }
-            className="flex-1"
-            shape="capsule"
-            onClick={handleLaunch}
-            disabled={isLaunchLocked}>
-            {isFullyRunning
-              ? 'Instance Running'
-              : orchestrator.vmState === 'Stopped'
-                ? 'Boot Instance'
-                : 'Launch Instance'}
-          </Button>
+              <DrawerDescription>Select AMI files to delete:</DrawerDescription>
 
-          <Button
-            intent="warning"
-            className="flex-1"
-            shape="capsule"
-            onClick={handleStop}
-            disabled={
-              orchestrator.isProcessing || orchestrator.vmState !== 'Running'
-            }>
-            Stop
-          </Button>
+              <div className="bg-surface-inset border-border/50 mb-6 flex-1 overflow-y-auto rounded-xl border p-4">
+                {cacheFiles.length === 0 ? (
+                  <p className="text-foreground-secondary text-sm">
+                    No cached AMIs found on disk.
+                  </p>
+                ) : (
+                  cacheFiles.map((f) => (
+                    <label
+                      key={f.name}
+                      className="mb-3 flex cursor-pointer items-center gap-3">
+                      <input
+                        type="checkbox"
+                        className="accent-error bg-surface border-border h-5 w-5 shrink-0 rounded"
+                        checked={selectedCache.has(f.name)}
+                        onChange={(e) => {
+                          const newSet = new Set(selectedCache)
+                          if (e.target.checked) {
+                            newSet.add(f.name)
+                          } else {
+                            newSet.delete(f.name)
+                          }
+                          setSelectedCache(newSet)
+                        }}
+                      />
+                      <span className="text-foreground font-mono text-xs break-all">
+                        {f.name} ({f.sizeMb} MB)
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
 
-          <Button
-            intent="error"
-            className="flex-1"
-            shape="capsule"
-            onClick={handleTerminate}
-            disabled={
-              orchestrator.isProcessing ||
-              orchestrator.vmState === 'not_created'
-            }>
-            Terminate
-          </Button>
-        </div>
+              <DrawerFooter>
+                <DrawerClose asChild>
+                  <Button
+                    variant="secondary"
+                    shape="capsule">
+                    Cancel
+                  </Button>
+                </DrawerClose>
+                <Button
+                  intent="error"
+                  shape="capsule"
+                  onClick={executeDeleteCache}
+                  disabled={selectedCache.size === 0}>
+                  Delete Selected
+                </Button>
+              </DrawerFooter>
+            </DrawerContent>
+          </Drawer>
 
-        <Drawer
-          open={showCache}
-          onOpenChange={handleOpenCache}>
-          <DrawerTrigger asChild>
-            <Button
-              variant="glass-prominent"
-              className="w-full"
-              shape="capsule"
-              floating
-              disabled={orchestrator.isProcessing}>
-              AMIs (Free Space)
-            </Button>
-          </DrawerTrigger>
+          <Drawer
+            open={showLaunchDrawer}
+            onOpenChange={setShowLaunchDrawer}>
+            <DrawerTrigger asChild>
+              <Button
+                variant="glass"
+                intent="primary"
+                shape="capsule"
+                disabled={isHardwareIncapable}>
+                Launch Instance
+              </Button>
+            </DrawerTrigger>
+            <DrawerContent
+              onOpenAutoFocus={(e) => e.preventDefault()}
+              onCloseAutoFocus={(e) => e.preventDefault()}>
+              <DrawerHeader>
+                <DrawerTitle>Launch New Instance</DrawerTitle>
+                <DrawerClose asChild>
+                  <Button
+                    variant="glass"
+                    size="icon"
+                    shape="rounded"
+                    aria-label="Close menu">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round">
+                      <polyline points="15 18 9 12 15 6" />
+                    </svg>
+                  </Button>
+                </DrawerClose>
+              </DrawerHeader>
 
-          <DrawerContent
-            onOpenAutoFocus={(e) => e.preventDefault()}
-            onCloseAutoFocus={(e) => e.preventDefault()}>
-            <DrawerHeader>
-              <DrawerTitle>Manage Cached AMIs</DrawerTitle>
-              <DrawerClose asChild>
+              <DrawerDescription>
+                Configure the settings for your new virtual machine.
+              </DrawerDescription>
+
+              <div className="flex-1 overflow-y-auto px-1 py-4">
+                <div className="flex flex-col gap-8">
+                  {isHardwareIncapable && (
+                    <div className="bg-destructive-muted border-destructive/30 text-destructive flex flex-col gap-1.5 rounded-xl border p-4 text-sm">
+                      <span className="border-destructive/20 mb-1 border-b pb-1 font-bold">
+                        Hardware Limitations Detected
+                      </span>
+                      {!limits.hasEnoughSpace && (
+                        <span>
+                          • Insufficient disk space (Requires{' '}
+                          {limits.DISK_MINIMUM} GB safe overhead).
+                        </span>
+                      )}
+                      {!limits.hasEnoughRam && (
+                        <span>
+                          • Insufficient memory (Requires {limits.RAM_MINIMUM}{' '}
+                          MB safe overhead).
+                        </span>
+                      )}
+                      {!limits.hasEnoughCpu && (
+                        <span>
+                          • Insufficient CPU cores (Requires at least{' '}
+                          {limits.CPU_MINIMUM} core).
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="w-full">
+                    <label
+                      htmlFor="ami-select"
+                      className="text-foreground mb-1.5 block text-sm font-medium">
+                      Amazon Machine Image (AMI):
+                    </label>
+                    <Select
+                      id="ami-select"
+                      name="ami-select"
+                      aria-label="Select Operating System"
+                      error={false}
+                      required={false}
+                      onBlur={() => {
+                        return
+                      }}
+                      value={os}
+                      onChange={(e) => setOs(e.target.value)}
+                      disabled={isHardwareIncapable}
+                      shape="capsule">
+                      <option value="Ubuntu 24.04 LTS">Ubuntu 24.04 LTS</option>
+                      <option value="Ubuntu 22.04 LTS">Ubuntu 22.04 LTS</option>
+                      <option value="Debian 12">Debian 12</option>
+                      <option value="AlmaLinux 9">AlmaLinux 9</option>
+                    </Select>
+                  </div>
+
+                  <div className="flex w-full flex-col gap-4">
+                    <IncDecControl
+                      label={`Memory`}
+                      minMaxLabel={`(Min ${limits.RAM_MINIMUM} MB, Max ${limits.maxRam} MB):`}
+                      value={safeRam}
+                      setter={setRam}
+                      min={limits.RAM_MINIMUM}
+                      max={limits.maxRam}
+                      step={4}
+                      format={(v) => `${v} MB`}
+                      isLocked={isHardwareIncapable}
+                    />
+                    <Slider
+                      min={limits.RAM_MINIMUM}
+                      max={limits.maxRam}
+                      step={4}
+                      value={safeRam}
+                      onChange={(e) => setRam(Number(e.target.value))}
+                      disabled={isHardwareIncapable}
+                      intent="info"
+                    />
+                  </div>
+
+                  <div className="w-full">
+                    <IncDecControl
+                      label={`vCPUs`}
+                      minMaxLabel={`(Min ${limits.CPU_MINIMUM}, Max ${limits.cpus}):`}
+                      value={safeCpu}
+                      setter={setCpu}
+                      min={limits.CPU_MINIMUM}
+                      max={limits.cpus}
+                      step={1}
+                      format={(v) => v}
+                      isLocked={isHardwareIncapable}
+                    />
+                  </div>
+
+                  <div className="w-full">
+                    <IncDecControl
+                      label={`Storage`}
+                      minMaxLabel={`(Min ${limits.DISK_MINIMUM} GiB, Max ${limits.diskLimit} GiB):`}
+                      value={safeDisk}
+                      setter={setDisk}
+                      min={limits.DISK_MINIMUM}
+                      max={limits.diskLimit}
+                      step={5}
+                      format={(v) => `${v} GiB`}
+                      isLocked={isHardwareIncapable}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <DrawerFooter>
+                <DrawerClose asChild>
+                  <Button
+                    variant="secondary"
+                    shape="capsule">
+                    Cancel
+                  </Button>
+                </DrawerClose>
                 <Button
                   variant="glass"
-                  size="icon"
-                  shape="rounded"
-                  aria-label="Close menu">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="22"
-                    height="22"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round">
-                    <polyline points="15 18 9 12 15 6" />
-                  </svg>
+                  intent="primary"
+                  shape="capsule"
+                  onClick={handleLaunch}
+                  disabled={isHardwareIncapable}>
+                  Launch Instance
                 </Button>
-              </DrawerClose>
-            </DrawerHeader>
+              </DrawerFooter>
+            </DrawerContent>
+          </Drawer>
+        </div>
+      </div>
 
-            <DrawerDescription>Select AMI files to delete:</DrawerDescription>
-
-            <div className="bg-surface-inset border-border/50 mb-4 flex-1 overflow-y-auto rounded-xl border p-4">
-              {cacheFiles.length === 0 ? (
-                <p className="text-foreground-secondary text-sm">
-                  No cached AMIs found on disk.
-                </p>
+      <Card className="glass-prominent overflow-hidden rounded-2xl">
+        <div className="w-full overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Instance ID</TableHead>
+                <TableHead>Image</TableHead>
+                <TableHead>Hardware</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {instances.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={5}
+                    className="text-foreground-secondary h-32 text-center text-sm">
+                    No instances found. Click &quot;Launch Instance&quot; to get
+                    started.
+                  </TableCell>
+                </TableRow>
               ) : (
-                cacheFiles.map((f) => (
-                  <label
-                    key={f.name}
-                    className="mb-3 flex cursor-pointer items-center gap-3">
-                    <input
-                      type="checkbox"
-                      className="accent-error bg-surface border-border h-5 w-5 shrink-0 rounded"
-                      checked={selectedCache.has(f.name)}
-                      onChange={(e) => {
-                        const newSet = new Set(selectedCache)
-                        if (e.target.checked) {
-                          newSet.add(f.name)
-                        } else {
-                          newSet.delete(f.name)
-                        }
-                        setSelectedCache(newSet)
-                      }}
-                    />
-                    <span className="text-foreground font-mono text-xs break-all">
-                      {f.name} ({f.sizeMb} MB)
-                    </span>
-                  </label>
+                instances.map((instance) => (
+                  <TableRow key={instance.id}>
+                    <TableCell className="text-foreground font-medium">
+                      {instance.id}
+                    </TableCell>
+                    <TableCell className="text-foreground-secondary">
+                      {instance.os}
+                    </TableCell>
+                    <TableCell className="text-foreground-secondary whitespace-nowrap">
+                      {instance.cpus} vCPU • {instance.ram} MB • {instance.disk}{' '}
+                      GiB
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${
+                              isFullyRunning
+                                ? 'bg-success'
+                                : instance.state === 'Stopped'
+                                  ? 'bg-foreground-secondary'
+                                  : 'bg-info animate-pulse'
+                            }`}
+                          />
+                          <span className="text-foreground text-sm font-medium">
+                            {isFullyRunning ? 'Running' : instance.state}
+                          </span>
+                        </div>
+                        {instance.isProcessing && (
+                          <div className="flex flex-col gap-1">
+                            <div className="bg-surface-inset h-1.5 w-32 overflow-hidden rounded-full">
+                              <div
+                                className="bg-info h-full transition-all duration-300"
+                                style={{ width: `${instance.progress}%` }}
+                              />
+                            </div>
+                            <span className="text-foreground-secondary text-xs italic">
+                              {instance.message}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        {instance.state === 'Stopped' ? (
+                          <Button
+                            intent="info"
+                            className="text-xs"
+                            onClick={handleLaunch}
+                            disabled={instance.isProcessing}>
+                            Start
+                          </Button>
+                        ) : (
+                          <Button
+                            intent="warning"
+                            className="text-xs"
+                            onClick={handleStop}
+                            disabled={
+                              instance.isProcessing ||
+                              instance.state !== 'Running'
+                            }>
+                            Stop
+                          </Button>
+                        )}
+                        <Button
+                          intent="error"
+                          outlined
+                          className="text-xs"
+                          onClick={handleTerminate}
+                          disabled={instance.isProcessing}>
+                          Terminate
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
                 ))
               )}
-            </div>
-
-            <DrawerFooter>
-              <DrawerClose asChild>
-                <Button
-                  variant="secondary"
-                  shape="capsule">
-                  Cancel
-                </Button>
-              </DrawerClose>
-              <Button
-                intent="error"
-                shape="capsule"
-                onClick={executeDeleteCache}
-                disabled={selectedCache.size === 0}>
-                Delete Selected
-              </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        </Drawer>
-      </Card.Content>
-
-      <Card.Footer className="flex flex-col gap-1 p-0">
-        <div className="bg-surface-inset h-2.5 w-full overflow-hidden rounded-full">
-          <div
-            className={`h-full transition-all duration-300 ${isFullyRunning ? 'bg-success' : 'bg-info'}`}
-            style={{
-              width: isFullyRunning ? '100%' : `${orchestrator.progress}%`,
-            }}
-          />
+            </TableBody>
+          </Table>
         </div>
-
-        <p
-          className={`text-center text-xs italic ${isFullyRunning ? 'text-success' : 'text-foreground-secondary'}`}>
-          {orchestrator.message}
-        </p>
-      </Card.Footer>
-    </Card>
+      </Card>
+    </section>
   )
 }
