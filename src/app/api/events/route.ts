@@ -1,6 +1,6 @@
 import { headers } from 'next/headers'
 
-import { getAppStatus } from '@/dal'
+import { getAppStatus, getSystemLimits } from '@/dal'
 
 export const GET = async (request: Request): Promise<Response> => {
   await headers()
@@ -16,14 +16,18 @@ export const GET = async (request: Request): Promise<Response> => {
         }
 
         try {
-          const state = await getAppStatus()
+          const instances = await getAppStatus()
+          const limits = await getSystemLimits()
 
           if (isClosed) {
             return
           }
 
+          // Stream an object containing BOTH the fleet state and the dynamic hardware limits
           controller.enqueue(
-            new TextEncoder().encode(`data: ${JSON.stringify(state)}\n\n`),
+            new TextEncoder().encode(
+              `data: ${JSON.stringify({ instances, limits })}\n\n`,
+            ),
           )
         } catch (_) {}
       }

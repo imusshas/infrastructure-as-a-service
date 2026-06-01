@@ -30,6 +30,7 @@ export type LaunchDrawerProps = {
   setDisk: Dispatch<SetStateAction<number>>
   onLaunch: () => Promise<void>
   isHardwareIncapable: boolean
+  isGlobalProcessing: boolean
 }
 
 export const LaunchDrawer = ({
@@ -44,6 +45,7 @@ export const LaunchDrawer = ({
   setDisk,
   onLaunch,
   isHardwareIncapable,
+  isGlobalProcessing,
 }: LaunchDrawerProps) => {
   const [open, setOpen] = useState(false)
 
@@ -61,7 +63,7 @@ export const LaunchDrawer = ({
           variant="glass"
           intent="primary"
           shape="capsule"
-          disabled={isHardwareIncapable}>
+          disabled={isHardwareIncapable || isGlobalProcessing}>
           Launch Instance
         </Button>
       </DrawerTrigger>
@@ -141,7 +143,7 @@ export const LaunchDrawer = ({
                 }}
                 value={os}
                 onChange={(e) => setOs(e.target.value)}
-                disabled={isHardwareIncapable}
+                disabled={isHardwareIncapable || isGlobalProcessing}
                 shape="capsule">
                 <option value="Ubuntu 24.04 LTS">Ubuntu 24.04 LTS</option>
                 <option value="Ubuntu 22.04 LTS">Ubuntu 22.04 LTS</option>
@@ -160,7 +162,7 @@ export const LaunchDrawer = ({
                 max={limits.maxRam}
                 step={4}
                 format={(v) => `${v} MB`}
-                isLocked={isHardwareIncapable}
+                isLocked={isHardwareIncapable || isGlobalProcessing}
               />
               <Slider
                 min={limits.RAM_MINIMUM}
@@ -168,7 +170,7 @@ export const LaunchDrawer = ({
                 step={4}
                 value={safeRam}
                 onChange={(e) => setRam(Number(e.target.value))}
-                disabled={isHardwareIncapable}
+                disabled={isHardwareIncapable || isGlobalProcessing}
                 intent="info"
               />
             </div>
@@ -183,7 +185,7 @@ export const LaunchDrawer = ({
                 max={limits.cpus}
                 step={1}
                 format={(v) => v}
-                isLocked={isHardwareIncapable}
+                isLocked={isHardwareIncapable || isGlobalProcessing}
               />
             </div>
 
@@ -197,7 +199,7 @@ export const LaunchDrawer = ({
                 max={limits.diskLimit}
                 step={5}
                 format={(v) => `${v} GiB`}
-                isLocked={isHardwareIncapable}
+                isLocked={isHardwareIncapable || isGlobalProcessing}
               />
             </div>
           </div>
@@ -216,7 +218,7 @@ export const LaunchDrawer = ({
             intent="primary"
             shape="capsule"
             onClick={executeLaunch}
-            disabled={isHardwareIncapable}>
+            disabled={isHardwareIncapable || isGlobalProcessing}>
             Launch Instance
           </Button>
         </DrawerFooter>

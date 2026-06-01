@@ -2,18 +2,23 @@
 
 import { useSyncExternalStore, Dispatch, SetStateAction } from 'react'
 
-import { launchInstance, stopInstance, terminateInstance } from '@/actions'
+import {
+  launchInstance,
+  startInstance,
+  stopInstance,
+  terminateInstance,
+} from '@/actions'
 import { CacheManager } from '@/components/dashboard/cache-manager'
 import { InstanceTable } from '@/components/dashboard/instance-table'
 import { LaunchDrawer } from '@/components/dashboard/launch-drawer'
-import { SystemLimits } from '@/components/dashboard/types'
+import { SystemLimits, InstanceData } from '@/components/dashboard/types'
 
-let sseState = {
-  vmState: 'not_created',
-  message: 'Checking status...',
-  progress: 0,
-  isProcessing: true,
+type OrchestratorState = {
+  instances: InstanceData[]
+  limits: SystemLimits | null
 }
+
+let sseState: OrchestratorState = { instances: [], limits: null }
 
 const subscribeToSSE = (callback: () => void) => {
   const eventSource = new EventSource('/api/events')
@@ -24,10 +29,6 @@ const subscribeToSSE = (callback: () => void) => {
   }
 
   eventSource.onerror = () => {
-    sseState = {
-      ...sseState,
-      message: 'Disconnected from orchestrator. Reconnecting...',
-    }
     callback()
   }
 
@@ -75,57 +76,60 @@ const usePersistentState = <T,>(
   return [JSON.parse(storeValue), setValue]
 }
 
-export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
+export const DashboardClient = ({
+  limits: initialLimits,
+}: {
+  limits: SystemLimits
+}) => {
   const [os, setOs] = usePersistentState('iaas_os', 'Ubuntu 24.04 LTS')
   const [ram, setRam] = usePersistentState('iaas_ram', 2048)
   const [cpu, setCpu] = usePersistentState('iaas_cpu', 2)
-  const [disk, setDisk] = usePersistentState('iaas_disk', limits.DISK_MINIMUM)
+  const [disk, setDisk] = usePersistentState(
+    'iaas_disk',
+    initialLimits.DISK_MINIMUM,
+  )
 
-  const orchestrator = useSyncExternalStore(
+  const { instances, limits: dynamicLimits } = useSyncExternalStore(
     subscribeToSSE,
     getSSESnapshot,
     getServerSSESnapshot,
   )
 
-  const safeRam = Math.min(Math.max(ram, limits.RAM_MINIMUM), limits.maxRam)
-  const safeCpu = Math.min(Math.max(cpu, limits.CPU_MINIMUM), limits.cpus)
+  const activeLimits = dynamicLimits ?? initialLimits
+
+  const safeRam = Math.min(
+    Math.max(ram, activeLimits.RAM_MINIMUM),
+    activeLimits.maxRam,
+  )
+  const safeCpu = Math.min(
+    Math.max(cpu, activeLimits.CPU_MINIMUM),
+    activeLimits.cpus,
+  )
   const safeDisk = Math.min(
-    Math.max(disk, limits.DISK_MINIMUM),
-    limits.diskLimit,
+    Math.max(disk, activeLimits.DISK_MINIMUM),
+    activeLimits.diskLimit,
   )
 
   const handleLaunch = async () => {
     await launchInstance(os, safeCpu, safeRam, safeDisk)
   }
 
-  const handleStop = async () => {
-    await stopInstance()
+  const handleStart = async (id: string) => {
+    await startInstance(id)
   }
 
-  const handleTerminate = async () => {
-    await terminateInstance()
+  const handleStop = async (id: string) => {
+    await stopInstance(id)
   }
 
-  const isHardwareIncapable = !limits.isHardwareCapable
-  const isFullyRunning =
-    orchestrator.vmState === 'Running' && !orchestrator.isProcessing
+  const handleTerminate = async (id: string) => {
+    await terminateInstance(id)
+  }
 
-  const instances =
-    orchestrator.vmState === 'not_created' && !orchestrator.isProcessing
-      ? []
-      : [
-          {
-            id: 'local-ec2',
-            os,
-            cpus: safeCpu,
-            ram: safeRam,
-            disk: safeDisk,
-            state: orchestrator.vmState,
-            message: orchestrator.message,
-            progress: orchestrator.progress,
-            isProcessing: orchestrator.isProcessing,
-          },
-        ]
+  const isHardwareIncapable = !activeLimits.isHardwareCapable
+
+  // The global mutex lock. If any instance is busy, lock the dashboard UI.
+  const isGlobalProcessing = instances.some((inst) => inst.isProcessing)
 
   return (
     <section
@@ -143,9 +147,9 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <CacheManager disabled={orchestrator.isProcessing} />
+          <CacheManager disabled={isGlobalProcessing} />
           <LaunchDrawer
-            limits={limits}
+            limits={activeLimits}
             os={os}
             setOs={setOs}
             safeRam={safeRam}
@@ -156,14 +160,15 @@ export const DashboardClient = ({ limits }: { limits: SystemLimits }) => {
             setDisk={setDisk}
             onLaunch={handleLaunch}
             isHardwareIncapable={isHardwareIncapable}
+            isGlobalProcessing={isGlobalProcessing}
           />
         </div>
       </div>
 
       <InstanceTable
         instances={instances}
-        isFullyRunning={isFullyRunning}
-        onStart={handleLaunch}
+        isGlobalProcessing={isGlobalProcessing}
+        onStart={handleStart}
         onStop={handleStop}
         onTerminate={handleTerminate}
       />

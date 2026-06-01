@@ -1,6 +1,7 @@
 'use server'
 
 import { exec, spawn } from 'child_process'
+import { randomUUID } from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import { IncomingMessage } from 'http'
@@ -8,15 +9,7 @@ import https from 'https'
 import path from 'path'
 import util from 'util'
 
-import {
-  LIMACTL,
-  INSTANCE_NAME,
-  BASE_DIR,
-  CACHE_DIR,
-  CONFIG_FILE,
-  STATUS_FILE,
-} from '@/constants'
-import { getAppStatus } from '@/dal'
+import { LIMACTL, CACHE_DIR, CONFIG_DIR, STATUS_DIR } from '@/constants'
 
 const execAsync = util.promisify(exec)
 
@@ -31,73 +24,143 @@ const CLOUD_IMAGES: Record<string, string> = {
     'https://repo.almalinux.org/almalinux/9/cloud/aarch64/images/AlmaLinux-9-GenericCloud-latest.aarch64.qcow2',
 }
 
-const updateStatus = async (
-  message: string,
-  progress: number,
-  isProcessing: boolean,
-): Promise<void> => {
-  await fsp.mkdir(BASE_DIR, { recursive: true })
-  await fsp.writeFile(
-    STATUS_FILE,
-    JSON.stringify({ message, progress, isProcessing }),
-  )
+async function updateStatus(
+  id: string,
+  payload: {
+    os?: string
+    cpus?: number
+    ram?: number
+    disk?: number
+    message: string
+    progress: number
+    isProcessing: boolean
+    displayState?: string
+  },
+): Promise<void> {
+  await fsp.mkdir(STATUS_DIR, { recursive: true }).catch(() => {
+    return
+  })
+
+  const statusFile = path.join(STATUS_DIR, `${id}.json`)
+
+  let existingData = {}
+  try {
+    if (fs.existsSync(statusFile)) {
+      existingData = JSON.parse(await fsp.readFile(statusFile, 'utf-8'))
+    }
+  } catch {
+    // Ignore read errors to allow creation of a new file
+  }
+
+  const mergedData = { ...existingData, ...payload }
+
+  await fsp.writeFile(statusFile, JSON.stringify(mergedData)).catch(() => {
+    return
+  })
 }
 
-export const deleteCacheFiles = async (
-  filesToDelete: string[],
-): Promise<void> => {
+export async function deleteCacheFiles(filesToDelete: string[]): Promise<void> {
   for (const f of filesToDelete) {
     const filePath = path.join(CACHE_DIR, f)
     if (fs.existsSync(filePath)) {
-      await fsp.unlink(filePath)
+      await fsp.unlink(filePath).catch(() => {
+        return
+      })
     }
   }
 }
 
-export const stopInstance = async (): Promise<void> => {
-  await updateStatus('Stopping Instance...', 0, true)
+export async function startInstance(id: string): Promise<void> {
+  await updateStatus(id, {
+    message: 'Booting instance...',
+    progress: 100,
+    isProcessing: true,
+    displayState: 'Starting',
+  })
+
   try {
-    await execAsync(`${LIMACTL} stop ${INSTANCE_NAME}`)
+    await execAsync(`${LIMACTL} start ${id}`)
+  } catch {
+    // Ignore start errors
+  }
+
+  await updateStatus(id, {
+    message: `Status: Running (Use 'limactl shell ${id}')`,
+    progress: 0,
+    isProcessing: false,
+  })
+}
+
+export async function stopInstance(id: string): Promise<void> {
+  await updateStatus(id, {
+    message: 'Stopping Instance...',
+    progress: 0,
+    isProcessing: true,
+    displayState: 'Stopping',
+  })
+
+  try {
+    await execAsync(`${LIMACTL} stop ${id}`)
   } catch {
     // Ignore stop errors if already stopped
   }
-  await updateStatus('Status: Stopped', 0, false)
+
+  await updateStatus(id, {
+    message: 'Status: Stopped',
+    progress: 0,
+    isProcessing: false,
+  })
 }
 
-export const terminateInstance = async (): Promise<void> => {
-  await updateStatus('Terminating Instance...', 0, true)
+export async function terminateInstance(id: string): Promise<void> {
+  await updateStatus(id, {
+    message: 'Terminating Instance...',
+    progress: 0,
+    isProcessing: true,
+    displayState: 'Terminating',
+  })
+
   try {
-    await execAsync(`${LIMACTL} delete ${INSTANCE_NAME} --force`)
-    if (fs.existsSync(CONFIG_FILE)) {
-      await fsp.unlink(CONFIG_FILE)
+    await execAsync(`${LIMACTL} delete ${id} --force`)
+
+    const configFile = path.join(CONFIG_DIR, `${id}.yaml`)
+    if (fs.existsSync(configFile)) {
+      await fsp.unlink(configFile).catch(() => {
+        return
+      })
+    }
+
+    const statusFile = path.join(STATUS_DIR, `${id}.json`)
+    if (fs.existsSync(statusFile)) {
+      await fsp.unlink(statusFile).catch(() => {
+        return
+      })
     }
   } catch {
     // Ignore termination errors if instance doesn't exist
   }
-  await updateStatus('Ready to Launch.', 0, false)
 }
 
-export const launchInstance = async (
+export async function launchInstance(
   osName: string,
   cpus: number,
   ram: number,
   disk: number,
-): Promise<void> => {
-  await updateStatus('Checking state...', 0, true)
+): Promise<void> {
+  const id = `ec2-${randomUUID().slice(0, 8)}`
+
+  await updateStatus(id, {
+    os: osName,
+    cpus,
+    ram,
+    disk,
+    message: 'Initializing...',
+    progress: 0,
+    isProcessing: true,
+    displayState: 'Provisioning',
+  })
 
   try {
-    const state = await getAppStatus()
-    if (state.vmState === 'Stopped') {
-      await updateStatus('Booting existing instance...', 100, true)
-      await execAsync(`${LIMACTL} start ${INSTANCE_NAME}`)
-      await updateStatus(
-        "Status: Running (Use 'limactl shell local-ec2')",
-        0,
-        false,
-      )
-      return
-    }
-
     const url = CLOUD_IMAGES[osName]
     const imageFilename = url.split('/').pop()
     const filename: string =
@@ -106,10 +169,20 @@ export const launchInstance = async (
       imageFilename !== ''
         ? imageFilename
         : 'image.img'
+
     const localImagePath = path.join(CACHE_DIR, filename)
 
+    await fsp.mkdir(CACHE_DIR, { recursive: true }).catch(() => {
+      return
+    })
+
     if (!fs.existsSync(localImagePath)) {
-      await updateStatus('Connecting to Cloud Provider...', 0, true)
+      await updateStatus(id, {
+        message: 'Connecting to Cloud Provider...',
+        progress: 0,
+        isProcessing: true,
+        displayState: 'Provisioning',
+      })
 
       await new Promise((resolve, reject) => {
         https
@@ -132,7 +205,7 @@ export const launchInstance = async (
               )
 
               let downloadedSize = 0
-              let lastPercent = -1 // Track the last recorded percentage to prevent I/O locks
+              let lastPercent = -1
 
               const file = fs.createWriteStream(localImagePath)
 
@@ -141,15 +214,15 @@ export const launchInstance = async (
                 if (totalSize > 0) {
                   const percent = Math.round((downloadedSize / totalSize) * 100)
 
-                  // Only write to disk if the percentage changed AND is a multiple of 5
                   if (percent % 5 === 0 && percent !== lastPercent) {
                     lastPercent = percent
-                    updateStatus(
-                      `Downloading Cloud Image... ${percent}%`,
-                      percent,
-                      true,
-                    ).catch(() => {
-                      // Silently catch write errors to prevent interrupting the stream
+                    updateStatus(id, {
+                      message: `Downloading Cloud Image... ${percent}%`,
+                      progress: percent,
+                      isProcessing: true,
+                      displayState: 'Provisioning',
+                    }).catch(() => {
+                      return
                     })
                   }
                 }
@@ -167,7 +240,18 @@ export const launchInstance = async (
       })
     }
 
-    await updateStatus('Generating EC2 Launch Template...', 100, true)
+    await updateStatus(id, {
+      message: 'Generating EC2 Launch Template...',
+      progress: 100,
+      isProcessing: true,
+      displayState: 'Provisioning',
+    })
+
+    await fsp.mkdir(CONFIG_DIR, { recursive: true }).catch(() => {
+      return
+    })
+
+    const configFile = path.join(CONFIG_DIR, `${id}.yaml`)
 
     const yamlConfig = `
 vmType: "vz"
@@ -183,21 +267,22 @@ cpus: ${cpus}
 memory: "${ram}MiB"
 disk: "${disk}GiB"
 `
-    await fsp.writeFile(CONFIG_FILE, yamlConfig.trim())
+    await fsp.writeFile(configFile, yamlConfig.trim())
 
-    await updateStatus(
-      'Provisioning & Booting (First boot takes a moment)...',
-      100,
-      true,
-    )
+    await updateStatus(id, {
+      message: 'Provisioning & Booting (First boot takes a moment)...',
+      progress: 100,
+      isProcessing: true,
+      displayState: 'Starting',
+    })
 
     await new Promise((resolve, reject) => {
       const process = spawn(LIMACTL, [
         'start',
         '--name',
-        INSTANCE_NAME,
+        id,
         '--tty=false',
-        CONFIG_FILE,
+        configFile,
       ])
       process.on('close', (code) => {
         if (code === 0) {
@@ -208,13 +293,17 @@ disk: "${disk}GiB"
       })
     })
 
-    await updateStatus(
-      "Status: Running (Use 'limactl shell local-ec2')",
-      0,
-      false,
-    )
+    await updateStatus(id, {
+      message: `Status: Running (Use 'limactl shell ${id}')`,
+      progress: 0,
+      isProcessing: false,
+    })
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error)
-    await updateStatus(`Error: ${errorMessage}`, 0, false)
+    await updateStatus(id, {
+      message: `Error: ${errorMessage}`,
+      progress: 0,
+      isProcessing: false,
+    })
   }
 }

@@ -14,15 +14,15 @@ import {
 
 export type InstanceTableProps = {
   instances: InstanceData[]
-  isFullyRunning: boolean
-  onStart: () => Promise<void>
-  onStop: () => Promise<void>
-  onTerminate: () => Promise<void>
+  isGlobalProcessing: boolean
+  onStart: (id: string) => Promise<void>
+  onStop: (id: string) => Promise<void>
+  onTerminate: (id: string) => Promise<void>
 }
 
 export const InstanceTable = ({
   instances,
-  isFullyRunning,
+  isGlobalProcessing,
   onStart,
   onStop,
   onTerminate,
@@ -51,83 +51,87 @@ export const InstanceTable = ({
                 </TableCell>
               </TableRow>
             ) : (
-              instances.map((instance) => (
-                <TableRow key={instance.id}>
-                  <TableCell className="text-foreground font-medium">
-                    {instance.id}
-                  </TableCell>
-                  <TableCell className="text-foreground-secondary">
-                    {instance.os}
-                  </TableCell>
-                  <TableCell className="text-foreground-secondary">
-                    {instance.cpus} vCPU • {instance.ram} MB • {instance.disk}{' '}
-                    GiB
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${
-                            isFullyRunning
-                              ? 'bg-success'
-                              : instance.state === 'Stopped'
-                                ? 'bg-foreground-secondary'
-                                : 'bg-info animate-pulse'
-                          }`}
-                        />
-                        <span className="text-foreground text-sm font-medium">
-                          {isFullyRunning ? 'Running' : instance.state}
-                        </span>
-                      </div>
-                      {instance.isProcessing && (
-                        <div className="flex flex-col gap-1">
-                          <div className="bg-surface-inset h-1.5 w-32 overflow-hidden rounded-full">
-                            <div
-                              className="bg-info h-full transition-all duration-300"
-                              style={{ width: `${instance.progress}%` }}
-                            />
-                          </div>
-                          <span className="text-foreground-secondary text-xs italic">
-                            {instance.message}
+              instances.map((instance) => {
+                const isFullyRunning =
+                  instance.state === 'Running' && !instance.isProcessing
+
+                return (
+                  <TableRow key={instance.id}>
+                    <TableCell className="text-foreground font-medium">
+                      {instance.id}
+                    </TableCell>
+                    <TableCell className="text-foreground-secondary">
+                      {instance.os}
+                    </TableCell>
+                    <TableCell className="text-foreground-secondary whitespace-nowrap">
+                      {instance.cpus} vCPU • {instance.ram} MB • {instance.disk}{' '}
+                      GiB
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${
+                              isFullyRunning
+                                ? 'bg-success'
+                                : instance.state === 'Stopped'
+                                  ? 'bg-foreground-secondary'
+                                  : 'bg-info animate-pulse'
+                            }`}
+                          />
+                          <span className="text-foreground text-sm font-medium">
+                            {isFullyRunning ? 'Running' : instance.state}
                           </span>
                         </div>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-col items-end justify-end gap-2 lg:flex-row lg:items-center">
-                      {instance.state === 'Stopped' ? (
+                        {instance.isProcessing && (
+                          <div className="flex flex-col gap-1">
+                            <div className="bg-surface-inset h-1.5 w-32 overflow-hidden rounded-full">
+                              <div
+                                className="bg-info h-full transition-all duration-300"
+                                style={{ width: `${instance.progress}%` }}
+                              />
+                            </div>
+                            <span className="text-foreground-secondary text-xs italic">
+                              {instance.message}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex flex-col items-end justify-end gap-2 lg:flex-row lg:items-center">
+                        {instance.state === 'Stopped' ? (
+                          <Button
+                            intent="info"
+                            className="text-xs"
+                            onClick={() => onStart(instance.id)}
+                            disabled={isGlobalProcessing}>
+                            Start
+                          </Button>
+                        ) : (
+                          <Button
+                            intent="warning"
+                            className="text-xs"
+                            onClick={() => onStop(instance.id)}
+                            disabled={
+                              isGlobalProcessing || instance.state !== 'Running'
+                            }>
+                            Stop
+                          </Button>
+                        )}
                         <Button
-                          intent="info"
+                          intent="error"
+                          outlined
                           className="text-xs"
-                          onClick={onStart}
-                          disabled={instance.isProcessing}>
-                          Start
+                          onClick={() => onTerminate(instance.id)}
+                          disabled={isGlobalProcessing}>
+                          Terminate
                         </Button>
-                      ) : (
-                        <Button
-                          intent="warning"
-                          className="text-xs"
-                          onClick={onStop}
-                          disabled={
-                            instance.isProcessing ||
-                            instance.state !== 'Running'
-                          }>
-                          Stop
-                        </Button>
-                      )}
-                      <Button
-                        intent="error"
-                        outlined
-                        className="text-xs"
-                        onClick={onTerminate}
-                        disabled={instance.isProcessing}>
-                        Terminate
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })
             )}
           </TableBody>
         </Table>

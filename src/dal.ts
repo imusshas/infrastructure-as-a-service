@@ -8,15 +8,13 @@ import util from 'util'
 
 import si from 'systeminformation'
 
-// Import read-only dependencies
-import { LIMACTL, INSTANCE_NAME, CACHE_DIR, STATUS_FILE } from '@/constants'
+import { LIMACTL, CACHE_DIR, STATUS_DIR } from '@/constants'
 
-// Utility Functions
 const GiB = 1024 ** 3
 const getGiB = (bytes: number): number => Math.floor(bytes / GiB)
 const execAsync = util.promisify(exec)
 
-type SystemLimits = {
+export type SystemLimits = {
   cpus: number
   maxRam: number
   diskLimit: number
@@ -29,48 +27,209 @@ type SystemLimits = {
   CPU_MINIMUM: number
 }
 
+export type InstanceData = {
+  id: string
+  os: string
+  cpus: number
+  ram: number
+  disk: number
+  state: string
+  message: string
+  progress: number
+  isProcessing: boolean
+}
+
+type LimaInstanceJson = {
+  name: string
+  status: string
+  cpus?: number
+  memory?: number | null
+  disk?: number | null
+}
+
+type CustomStatusJson = {
+  message?: string
+  progress?: number
+  isProcessing?: boolean
+  os?: string
+  displayState?: string
+  cpus?: number
+  ram?: number
+  disk?: number
+}
+
+export const getAppStatus = async (): Promise<InstanceData[]> => {
+  try {
+    await fsp.mkdir(STATUS_DIR, { recursive: true })
+  } catch {
+    // Ignore mkdir errors
+  }
+
+  const instances: InstanceData[] = []
+
+  if (fs.existsSync(LIMACTL)) {
+    try {
+      const { stdout } = await execAsync(`${LIMACTL} list --json`)
+      const lines = stdout.trim().split('\n')
+      for (const line of lines) {
+        if (!line) {
+          continue
+        }
+        const data = JSON.parse(line) as LimaInstanceJson
+
+        const id = data.name
+        const state = data.status
+        const cpus = data.cpus ?? 0
+        const ram =
+          data.memory !== undefined && data.memory !== null
+            ? Math.floor(data.memory / (1024 * 1024))
+            : 0
+        const disk =
+          data.disk !== undefined && data.disk !== null
+            ? Math.floor(data.disk / (1024 * 1024 * 1024))
+            : 0
+
+        let message =
+          state === 'Running' ? 'Status: Running' : `Status: ${state}`
+        let progress = state === 'Running' ? 100 : 0
+        let isProcessing = false
+        let os = 'Unknown OS'
+        let displayState = state
+
+        const statusFile = path.join(STATUS_DIR, `${id}.json`)
+        if (fs.existsSync(statusFile)) {
+          try {
+            const customStatus = JSON.parse(
+              await fsp.readFile(statusFile, 'utf-8'),
+            ) as CustomStatusJson
+
+            message = customStatus.message ?? message
+            progress = customStatus.progress ?? progress
+            isProcessing = customStatus.isProcessing ?? isProcessing
+            os = customStatus.os ?? os
+
+            if (
+              isProcessing &&
+              customStatus.displayState !== undefined &&
+              customStatus.displayState !== null
+            ) {
+              displayState = customStatus.displayState
+            }
+          } catch {
+            // Ignore invalid JSON
+          }
+        }
+
+        instances.push({
+          id,
+          os,
+          cpus,
+          ram,
+          disk,
+          state: displayState,
+          message,
+          progress,
+          isProcessing,
+        })
+      }
+    } catch {
+      // Ignore exec errors
+    }
+  }
+
+  try {
+    if (fs.existsSync(STATUS_DIR)) {
+      const statusFiles = await fsp.readdir(STATUS_DIR)
+      for (const file of statusFiles) {
+        if (!file.endsWith('.json')) {
+          continue
+        }
+
+        const id = file.replace('.json', '')
+
+        if (instances.some((inst) => inst.id === id)) {
+          continue
+        }
+
+        const statusFile = path.join(STATUS_DIR, file)
+        try {
+          const customStatus = JSON.parse(
+            await fsp.readFile(statusFile, 'utf-8'),
+          ) as CustomStatusJson
+
+          instances.push({
+            id,
+            os: customStatus.os ?? 'Unknown OS',
+            cpus: customStatus.cpus ?? 0,
+            ram: customStatus.ram ?? 0,
+            disk: customStatus.disk ?? 0,
+            state: customStatus.displayState ?? 'Provisioning',
+            message: customStatus.message ?? 'Initializing...',
+            progress: customStatus.progress ?? 0,
+            isProcessing: customStatus.isProcessing ?? true,
+          })
+        } catch {
+          // Ignore invalid JSON
+        }
+      }
+    }
+  } catch {
+    // Ignore read errors
+  }
+
+  return instances
+}
+
 export const getSystemLimits = async (): Promise<SystemLimits> => {
   const cpuInfo: si.Systeminformation.CpuData = await si.cpu()
-  const cpus = cpuInfo.physicalCores
+  const totalCpus = cpuInfo.physicalCores
 
   const mem = await si.mem()
-  // Leave an absolute minimum of 2GB (2048MB) for the host OS to prevent kernel panics
   const hostRamReserve = 2048
   const totalRamMb = Math.floor(mem.total / (1024 * 1024))
-  const safeMaxRam = Math.max(0, totalRamMb - hostRamReserve)
 
   const fsSize = await si.fsSize()
-
   const mainDrive: si.Systeminformation.FsSizeData | undefined =
     fsSize.find(
       (drive: si.Systeminformation.FsSizeData) => drive.mount === '/',
     ) ?? fsSize[0]
 
   const freeGib =
-    mainDrive !== undefined || mainDrive !== null
+    mainDrive !== undefined && mainDrive !== null
       ? getGiB(mainDrive.available)
       : 0
 
-  // Absolute minimums required to boot a basic Linux AMI
+  const activeInstances = await getAppStatus()
+  let allocatedRam = 0
+
+  for (const inst of activeInstances) {
+    if (
+      inst.state === 'Running' ||
+      inst.state === 'Provisioning' ||
+      inst.state === 'Starting' ||
+      inst.isProcessing
+    ) {
+      allocatedRam += inst.ram
+    }
+  }
+
+  const availableRamMb = Math.max(0, totalRamMb - hostRamReserve - allocatedRam)
+
   const DISK_MINIMUM = 20
   const RAM_MINIMUM = 512
   const CPU_MINIMUM = 1
 
-  // Leave 5GB absolute minimum free for host OS swap/operations
   const safeMaxDisk = Math.max(0, freeGib - 5)
   const diskLimit = Math.min(500, safeMaxDisk)
 
-  // Strict Capability Flags
   const hasEnoughSpace = diskLimit >= DISK_MINIMUM
-  const hasEnoughRam = safeMaxRam >= RAM_MINIMUM
-  const hasEnoughCpu = cpus >= CPU_MINIMUM
+  const hasEnoughRam = availableRamMb >= RAM_MINIMUM
+  const hasEnoughCpu = totalCpus >= CPU_MINIMUM
   const isHardwareCapable = hasEnoughSpace && hasEnoughRam && hasEnoughCpu
 
   return {
-    cpus,
-    // If the host is starving, fallback to the minimum so the UI math doesn't crash,
-    // but the capability flags will block the execution.
-    maxRam: Math.max(RAM_MINIMUM, safeMaxRam),
+    cpus: totalCpus,
+    maxRam: Math.max(RAM_MINIMUM, availableRamMb),
     diskLimit: Math.max(DISK_MINIMUM, diskLimit),
     hasEnoughSpace,
     hasEnoughRam,
@@ -82,64 +241,25 @@ export const getSystemLimits = async (): Promise<SystemLimits> => {
   }
 }
 
-type AppState = {
-  vmState: string
-  message: string
-  progress: number
-  isProcessing: boolean
-}
-
-export const getAppStatus = async (): Promise<AppState> => {
-  try {
-    await fsp.mkdir(CACHE_DIR, { recursive: true })
-
-    let vmState = 'not_created'
-    if (fs.existsSync(LIMACTL)) {
-      const { stdout } = await execAsync(`${LIMACTL} list --json`)
-      const lines = stdout.trim().split('\n')
-      for (const line of lines) {
-        if (!line) {
-          continue
-        }
-        const data = JSON.parse(line)
-        if (data.name === INSTANCE_NAME) {
-          vmState = data.status
-          break
-        }
-      }
-    }
-
-    let statusData = {
-      message: 'Ready to Launch.',
-      progress: 0,
-      isProcessing: false,
-    }
-    if (fs.existsSync(STATUS_FILE)) {
-      statusData = JSON.parse(await fsp.readFile(STATUS_FILE, 'utf-8'))
-    }
-
-    return { vmState, ...statusData }
-  } catch {
-    return {
-      vmState: 'not_created',
-      message: 'Error reading state.',
-      progress: 0,
-      isProcessing: false,
-    }
-  }
-}
-
 type CacheFile = {
   name: string
   sizeMb: string
 }
 
 export const getCacheFiles = async (): Promise<CacheFile[]> => {
+  try {
+    await fsp.mkdir(CACHE_DIR, { recursive: true })
+  } catch {
+    // Ignore mkdir errors
+  }
+
   if (!fs.existsSync(CACHE_DIR)) {
     return []
   }
+
   const files = await fsp.readdir(CACHE_DIR)
   const cacheFiles = []
+
   for (const f of files) {
     if (f.startsWith('.')) {
       continue
@@ -147,5 +267,6 @@ export const getCacheFiles = async (): Promise<CacheFile[]> => {
     const stat = await fsp.stat(path.join(CACHE_DIR, f))
     cacheFiles.push({ name: f, sizeMb: (stat.size / (1024 * 1024)).toFixed(1) })
   }
+
   return cacheFiles
 }
