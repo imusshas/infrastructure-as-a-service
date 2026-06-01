@@ -1,11 +1,11 @@
 import { headers } from 'next/headers'
 
 import { getAppStatus, getSystemLimits } from '@/dal'
+import { appEmitter } from '@/emitter'
 
 export const GET = async (request: Request): Promise<Response> => {
   await headers()
 
-  let intervalId: NodeJS.Timeout
   let isClosed = false
 
   const stream = new ReadableStream({
@@ -23,7 +23,6 @@ export const GET = async (request: Request): Promise<Response> => {
             return
           }
 
-          // Stream an object containing BOTH the fleet state and the dynamic hardware limits
           controller.enqueue(
             new TextEncoder().encode(
               `data: ${JSON.stringify({ instances, limits })}\n\n`,
@@ -32,21 +31,21 @@ export const GET = async (request: Request): Promise<Response> => {
         } catch (_) {}
       }
 
+      // Send the initial state immediately when the page loads
       await pushState()
 
-      if (!isClosed) {
-        intervalId = setInterval(pushState, 1500)
-      }
+      // INSTANT UPDATES: Listen for the backend shouting that a file changed
+      appEmitter.on('status-updated', pushState)
+
+      // Clean up the listener if the user closes the browser tab
+      request.signal.addEventListener('abort', (): void => {
+        isClosed = true
+        appEmitter.off('status-updated', pushState)
+      })
     },
     cancel(): void {
       isClosed = true
-      clearInterval(intervalId)
     },
-  })
-
-  request.signal.addEventListener('abort', (): void => {
-    isClosed = true
-    clearInterval(intervalId)
   })
 
   return new Response(stream, {

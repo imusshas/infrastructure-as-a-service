@@ -9,6 +9,7 @@ import path from 'path'
 import util from 'util'
 
 import { LIMACTL, CACHE_DIR, CONFIG_DIR, STATUS_DIR } from '@/constants'
+import { appEmitter } from '@/emitter'
 
 const execAsync = util.promisify(exec)
 
@@ -56,6 +57,8 @@ async function updateStatus(
   await fsp.writeFile(statusFile, JSON.stringify(mergedData)).catch(() => {
     return
   })
+
+  appEmitter.emit('status-updated')
 }
 
 export async function deleteCacheFiles(filesToDelete: string[]): Promise<void> {
@@ -135,6 +138,8 @@ export async function terminateInstance(id: string): Promise<void> {
         return
       })
     }
+
+    appEmitter.emit('status-updated')
   } catch {
     // Ignore termination errors if instance doesn't exist
   }

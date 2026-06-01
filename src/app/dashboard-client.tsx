@@ -202,8 +202,6 @@ export const DashboardClient = ({
       } finally {
         setIsMutating(false)
       }
-
-      await new Promise((resolve) => setTimeout(resolve, 2000))
     })
   }
 
@@ -216,7 +214,6 @@ export const DashboardClient = ({
       } finally {
         setIsMutating(false)
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000))
     })
   }
 
@@ -229,7 +226,6 @@ export const DashboardClient = ({
       } finally {
         setIsMutating(false)
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000))
     })
   }
 
@@ -242,7 +238,6 @@ export const DashboardClient = ({
       } finally {
         setIsMutating(false)
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000))
     })
   }
 
