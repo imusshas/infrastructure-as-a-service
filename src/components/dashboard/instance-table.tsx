@@ -55,6 +55,18 @@ export const InstanceTable = ({
                 const isFullyRunning =
                   instance.state === 'Running' && !instance.isProcessing
 
+                // Determine the correct color class for the status dot
+                let dotClass = 'bg-info animate-pulse'
+                if (isFullyRunning) {
+                  dotClass = 'bg-success'
+                } else if (instance.state === 'Stopped') {
+                  dotClass = 'bg-foreground-secondary'
+                } else if (instance.state === 'Stopping') {
+                  dotClass = 'bg-warning animate-pulse'
+                } else if (instance.state === 'Terminating') {
+                  dotClass = 'bg-error animate-pulse'
+                }
+
                 return (
                   <TableRow key={instance.id}>
                     <TableCell className="text-foreground font-medium">
@@ -71,13 +83,7 @@ export const InstanceTable = ({
                       <div className="flex flex-col gap-2">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${
-                              isFullyRunning
-                                ? 'bg-success'
-                                : instance.state === 'Stopped'
-                                  ? 'bg-foreground-secondary'
-                                  : 'bg-info animate-pulse'
-                            }`}
+                            className={`flex h-2.5 w-2.5 shrink-0 rounded-full ${dotClass}`}
                           />
                           <span className="text-foreground text-sm font-medium">
                             {isFullyRunning ? 'Running' : instance.state}
