@@ -287,7 +287,6 @@ export const InstanceTable = ({
                         )}
                         <Button
                           intent="error"
-                          outlined
                           className="text-xs"
                           onClick={() => onTerminate(instance.id)}
                           disabled={isGlobalProcessing}>
