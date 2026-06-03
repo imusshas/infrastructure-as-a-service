@@ -104,7 +104,7 @@ export async function startInstance(id: string): Promise<void> {
 export async function stopInstance(id: string): Promise<void> {
   await updateStatus(id, {
     message: 'Stopping Instance...',
-    progress: 0,
+    progress: 100,
     isProcessing: true,
     displayState: 'Stopping',
   })
@@ -131,7 +131,7 @@ export async function stopInstance(id: string): Promise<void> {
 export async function terminateInstance(id: string): Promise<void> {
   await updateStatus(id, {
     message: 'Terminating Instance...',
-    progress: 0,
+    progress: 100,
     isProcessing: true,
     displayState: 'Terminating',
   })
