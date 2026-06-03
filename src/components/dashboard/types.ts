@@ -20,6 +20,8 @@ export type InstanceData = {
   state: string
   message: string
   progress: number
+  sshPort: number
+  username: string
   isProcessing: boolean
 }
 

@@ -96,6 +96,9 @@ export const DashboardClient = ({
     initialLimits.DISK_MINIMUM,
   )
 
+  const [username, setUsername] = usePersistentState('iaas_username', 'ubuntu')
+  const [password, setPassword] = useState('')
+
   const [isMutating, setIsMutating] = useState(false)
 
   const { instances: sseInstances, limits: dynamicLimits } =
@@ -114,7 +117,6 @@ export const DashboardClient = ({
       switch (update.action) {
         case 'launch':
           if (update.payload) {
-            // FIX: Check if the SSE stream has already delivered this instance
             const alreadyExists = state.some((inst) => inst.id === update.id)
             if (alreadyExists) {
               return state
@@ -193,14 +195,25 @@ export const DashboardClient = ({
           message: 'Initializing...',
           progress: 0,
           isProcessing: true,
+          sshPort: 0,
+          username: username,
         },
       })
 
       setIsMutating(true)
       try {
-        await launchInstance(generatedId, os, safeCpu, safeRam, safeDisk)
+        await launchInstance(
+          generatedId,
+          os,
+          safeCpu,
+          safeRam,
+          safeDisk,
+          username,
+          password,
+        )
       } finally {
         setIsMutating(false)
+        setPassword('')
       }
     })
   }
@@ -261,12 +274,16 @@ export const DashboardClient = ({
             Manage your local virtual machines.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <CacheManager disabled={isGlobalProcessing} />
           <LaunchDrawer
             limits={activeLimits}
             os={os}
             setOs={setOs}
+            username={username}
+            setUsername={setUsername}
+            password={password}
+            setPassword={setPassword}
             safeRam={safeRam}
             setRam={setRam}
             safeCpu={safeCpu}

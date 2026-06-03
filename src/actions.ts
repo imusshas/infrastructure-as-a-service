@@ -31,6 +31,7 @@ async function updateStatus(
     cpus?: number
     ram?: number
     disk?: number
+    username?: string
     message: string
     progress: number
     isProcessing: boolean
@@ -87,7 +88,7 @@ export async function startInstance(id: string): Promise<void> {
   }
 
   await updateStatus(id, {
-    message: `Status: Running (Use 'limactl shell ${id}')`,
+    message: `Status: Running`,
     progress: 0,
     isProcessing: false,
   })
@@ -146,17 +147,20 @@ export async function terminateInstance(id: string): Promise<void> {
 }
 
 export async function launchInstance(
-  id: string, // ID is now supplied directly by the client
+  id: string,
   osName: string,
   cpus: number,
   ram: number,
   disk: number,
+  username: string,
+  password: string,
 ): Promise<void> {
   await updateStatus(id, {
     os: osName,
     cpus,
     ram,
     disk,
+    username, // Save username for the UI
     message: 'Initializing...',
     progress: 0,
     isProcessing: true,
@@ -269,6 +273,29 @@ images:
 cpus: ${cpus}
 memory: "${ram}MiB"
 disk: "${disk}GiB"
+user:
+  name: "${username}"
+mounts: []
+ssh:
+  loadDotSSHPubKeys: false # PREVENT Lima from auto-injecting your Mac's SSH keys
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    # Set the user password
+    echo "${username}:${password}" | chpasswd
+    
+    # Remove cloud-init's block on passwords
+    rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf
+    
+    # Ensure Password Auth is explicitly allowed
+    mkdir -p /etc/ssh/sshd_config.d
+    cat <<EOF > /etc/ssh/sshd_config.d/00-allow-pass.conf
+    PasswordAuthentication yes
+    KbdInteractiveAuthentication yes
+    EOF
+    
+    systemctl restart sshd || systemctl restart ssh
 `
     await fsp.writeFile(configFile, yamlConfig.trim())
 
@@ -297,7 +324,7 @@ disk: "${disk}GiB"
     })
 
     await updateStatus(id, {
-      message: `Status: Running (Use 'limactl shell ${id}')`,
+      message: `Status: Running`,
       progress: 0,
       isProcessing: false,
     })

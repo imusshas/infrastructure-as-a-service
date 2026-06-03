@@ -15,6 +15,8 @@ import {
   DrawerDescription,
   DrawerFooter,
 } from '@/components/ui/drawer'
+import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Select } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 
@@ -28,6 +30,10 @@ export type LaunchDrawerProps = {
   setCpu: Dispatch<SetStateAction<number>>
   safeDisk: number
   setDisk: Dispatch<SetStateAction<number>>
+  username: string
+  setUsername: Dispatch<SetStateAction<string>>
+  password: string
+  setPassword: Dispatch<SetStateAction<string>>
   onLaunch: () => void
   isHardwareIncapable: boolean
   isGlobalProcessing: boolean
@@ -43,15 +49,27 @@ export const LaunchDrawer = ({
   setCpu,
   safeDisk,
   setDisk,
+  username,
+  setUsername,
+  password,
+  setPassword,
   onLaunch,
   isHardwareIncapable,
   isGlobalProcessing,
 }: LaunchDrawerProps) => {
   const [open, setOpen] = useState(false)
 
-  const executeLaunch = async () => {
+  // FIX: Safely fallback to an empty string to prevent .trim() from crashing on undefined/null
+  const safeUsername = username ?? ''
+  const safePassword = password ?? ''
+
+  const isFormValid = safeUsername.trim() !== '' && safePassword.trim() !== ''
+  const isLaunchDisabled =
+    isHardwareIncapable || isGlobalProcessing || !isFormValid
+
+  const executeLaunch = () => {
     setOpen(false)
-    await onLaunch()
+    onLaunch()
   }
 
   return (
@@ -95,7 +113,7 @@ export const LaunchDrawer = ({
         </DrawerHeader>
 
         <DrawerDescription>
-          Configure the settings for your new virtual machine.
+          Configure the settings and credentials for your new virtual machine.
         </DrawerDescription>
 
         <div className="flex-1 overflow-y-auto px-1 py-4">
@@ -107,14 +125,13 @@ export const LaunchDrawer = ({
                 </span>
                 {!limits.hasEnoughSpace && (
                   <span>
-                    • Insufficient disk space (Requires {limits.DISK_MINIMUM} GB
-                    safe overhead).
+                    • Insufficient disk space (Requires {limits.DISK_MINIMUM}{' '}
+                    GB).
                   </span>
                 )}
                 {!limits.hasEnoughRam && (
                   <span>
-                    • Insufficient memory (Requires {limits.RAM_MINIMUM} MB safe
-                    overhead).
+                    • Insufficient memory (Requires {limits.RAM_MINIMUM} MB).
                   </span>
                 )}
                 {!limits.hasEnoughCpu && (
@@ -150,6 +167,63 @@ export const LaunchDrawer = ({
                 <option value="Debian 12">Debian 12</option>
                 <option value="AlmaLinux 9">AlmaLinux 9</option>
               </Select>
+            </div>
+
+            {/* Credentials Section */}
+            <div className="flex w-full flex-col gap-4">
+              <div className="w-full">
+                <label
+                  htmlFor="username"
+                  className="text-foreground mb-1.5 block text-sm font-medium">
+                  Username:
+                </label>
+                <Input
+                  id="username"
+                  name="username"
+                  type="text"
+                  required={true}
+                  autoComplete="username"
+                  error={false}
+                  aria-label="Username"
+                  onBlur={() => {
+                    return
+                  }}
+                  onPaste={() => {
+                    return
+                  }}
+                  value={safeUsername} // FIX: Ensure it doesn't switch to uncontrolled input
+                  onChange={(e) => setUsername(e.target.value)}
+                  disabled={isHardwareIncapable || isGlobalProcessing}
+                  placeholder="e.g. ubuntu"
+                  shape="capsule"
+                />
+              </div>
+              <div className="w-full">
+                <label
+                  htmlFor="password"
+                  className="text-foreground mb-1.5 block text-sm font-medium">
+                  Password:
+                </label>
+                <PasswordInput
+                  id="password"
+                  name="password"
+                  required={true}
+                  autoComplete="new-password"
+                  error={false}
+                  aria-label="Password"
+                  onBlur={() => {
+                    return
+                  }}
+                  onPaste={() => {
+                    return
+                  }}
+                  value={safePassword} // FIX: Ensure it doesn't switch to uncontrolled input
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={isHardwareIncapable || isGlobalProcessing}
+                  placeholder="Secure password"
+                  shape="capsule"
+                />
+              </div>
             </div>
 
             <div className="flex w-full flex-col gap-4">
@@ -218,7 +292,7 @@ export const LaunchDrawer = ({
             intent="primary"
             shape="capsule"
             onClick={executeLaunch}
-            disabled={isHardwareIncapable || isGlobalProcessing}>
+            disabled={isLaunchDisabled}>
             Launch Instance
           </Button>
         </DrawerFooter>

@@ -37,6 +37,8 @@ export type InstanceData = {
   message: string
   progress: number
   isProcessing: boolean
+  sshPort: number
+  username: string
 }
 
 type LimaInstanceJson = {
@@ -45,6 +47,7 @@ type LimaInstanceJson = {
   cpus?: number
   memory?: number | null
   disk?: number | null
+  sshLocalPort?: number
 }
 
 type CustomStatusJson = {
@@ -56,6 +59,7 @@ type CustomStatusJson = {
   cpus?: number
   ram?: number
   disk?: number
+  username?: string
 }
 
 export const getAppStatus = async (): Promise<InstanceData[]> => {
@@ -79,6 +83,7 @@ export const getAppStatus = async (): Promise<InstanceData[]> => {
 
         const id = data.name
         const state = data.status
+        const sshPort = data.sshLocalPort ?? 0
         const cpus = data.cpus ?? 0
         const ram =
           data.memory !== undefined && data.memory !== null
@@ -95,6 +100,7 @@ export const getAppStatus = async (): Promise<InstanceData[]> => {
         let isProcessing = false
         let os = 'Unknown OS'
         let displayState = state
+        let username = 'ubuntu'
 
         const statusFile = path.join(STATUS_DIR, `${id}.json`)
         if (fs.existsSync(statusFile)) {
@@ -107,6 +113,7 @@ export const getAppStatus = async (): Promise<InstanceData[]> => {
             progress = customStatus.progress ?? progress
             isProcessing = customStatus.isProcessing ?? isProcessing
             os = customStatus.os ?? os
+            username = customStatus.username ?? username
 
             if (
               isProcessing &&
@@ -130,6 +137,8 @@ export const getAppStatus = async (): Promise<InstanceData[]> => {
           message,
           progress,
           isProcessing,
+          sshPort,
+          username,
         })
       }
     } catch {
@@ -167,6 +176,8 @@ export const getAppStatus = async (): Promise<InstanceData[]> => {
             message: customStatus.message ?? 'Initializing...',
             progress: customStatus.progress ?? 0,
             isProcessing: customStatus.isProcessing ?? true,
+            sshPort: 0,
+            username: customStatus.username ?? 'ubuntu',
           })
         } catch {
           // Ignore invalid JSON
@@ -179,6 +190,8 @@ export const getAppStatus = async (): Promise<InstanceData[]> => {
 
   return instances
 }
+
+// ... (keep the rest of dal.ts the same)
 
 export const getSystemLimits = async (): Promise<SystemLimits> => {
   const cpuInfo: si.Systeminformation.CpuData = await si.cpu()

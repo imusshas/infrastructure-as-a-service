@@ -28,12 +28,17 @@ const CopyCommandButton = ({ command }: { command: string }) => {
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
+    let timeoutId: NodeJS.Timeout | null = null
     try {
       await navigator.clipboard.writeText(command)
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      timeoutId = setTimeout(() => setCopied(false), 2000)
     } catch (_) {
-      return
+      setCopied(false)
+
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+      }
     }
   }
 
@@ -126,7 +131,6 @@ export const InstanceTable = ({
                 const isFullyRunning =
                   instance.state === 'Running' && !instance.isProcessing
 
-                // Determine the correct color class for the status dot
                 let dotClass = 'bg-info animate-pulse'
                 if (isFullyRunning) {
                   dotClass = 'bg-success'
@@ -137,6 +141,9 @@ export const InstanceTable = ({
                 } else if (instance.state === 'Terminating') {
                   dotClass = 'bg-error animate-pulse'
                 }
+
+                // Generates the strict SSH command that ignores known_hosts for ephemeral VMs
+                const sshCommand = `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${instance.username}@127.0.0.1 -p ${instance.sshPort}`
 
                 return (
                   <TableRow key={instance.id}>
@@ -177,7 +184,7 @@ export const InstanceTable = ({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-col items-end justify-end gap-2 lg:flex-row lg:items-center">
-                        {/* Connect Button (Only visible when fully running) */}
+                        {/* Connect Button */}
                         {isFullyRunning && (
                           <Drawer>
                             <DrawerTrigger asChild>
@@ -231,14 +238,17 @@ export const InstanceTable = ({
                                     2. Run the following secure shell (SSH)
                                     command:
                                   </p>
-                                  <div className="bg-surface-inset border-border/50 flex items-center justify-between gap-4 rounded-xl border py-2.5 pr-2 pl-4">
-                                    <code className="text-foreground font-mono text-sm select-all">
-                                      limactl shell {instance.id}
-                                    </code>
-                                    <CopyCommandButton
-                                      command={`limactl shell ${instance.id}`}
-                                    />
+
+                                  {/* FIX: Replaced flex with a rigid 2-column grid to protect the button */}
+                                  <div className="bg-surface-inset border-border/50 grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border py-2.5 pr-2 pl-4">
+                                    <div className="min-w-0 overflow-x-auto">
+                                      <code className="text-foreground font-mono text-xs whitespace-nowrap select-all sm:text-sm">
+                                        {sshCommand}
+                                      </code>
+                                    </div>
+                                    <CopyCommandButton command={sshCommand} />
                                   </div>
+
                                   <p className="text-foreground-secondary text-xs">
                                     Note: Because this is a headless server
                                     configuration, GUI access is not enabled by
