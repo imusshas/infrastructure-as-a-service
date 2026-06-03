@@ -96,9 +96,7 @@ export const LaunchDrawer = ({
           Launch Instance
         </Button>
       </DrawerTrigger>
-      <DrawerContent
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onCloseAutoFocus={(e) => e.preventDefault()}>
+      <DrawerContent>
         <DrawerHeader>
           <DrawerTitle>Launch New Instance</DrawerTitle>
           <DrawerClose asChild>
