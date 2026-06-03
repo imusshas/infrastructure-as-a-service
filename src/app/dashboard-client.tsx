@@ -103,11 +103,19 @@ export const DashboardClient = ({
   const [isMutating, setIsMutating] = useState(false)
   const actionLock = useRef(false)
 
+  // Blacklist to permanently hide deleted instances before SSE catches up
+  const [terminatedIds, setTerminatedIds] = useState<Set<string>>(new Set())
+
   const { instances: sseInstances, limits: dynamicLimits } =
     useSyncExternalStore(subscribeToSSE, getSSESnapshot, getServerSSESnapshot)
 
+  // Inline filter: The React Compiler handles memoization automatically
+  const activeInstances = sseInstances.filter(
+    (inst) => !terminatedIds.has(inst.id),
+  )
+
   const [optimisticInstances, addOptimisticUpdate] = useOptimistic(
-    sseInstances,
+    activeInstances,
     (
       state: InstanceData[],
       update: {
@@ -279,8 +287,12 @@ export const DashboardClient = ({
       addOptimisticUpdate({ action: 'terminate', id })
       try {
         await terminateInstance(id)
+
+        // Add to blacklist only when the backend confirms successful deletion.
+        // This ensures the ghost UI is instantly hidden.
+        setTerminatedIds((prev) => new Set(prev).add(id))
       } catch {
-        // Silently ignore to pass strict linting rules
+        // Silently ignore. Optimistic UI drops, revealing the true state.
       } finally {
         actionLock.current = false
         setIsMutating(false)
