@@ -10,6 +10,7 @@ import util from 'util'
 
 import { LIMACTL, CACHE_DIR, CONFIG_DIR, STATUS_DIR } from '@/constants'
 import { appEmitter } from '@/emitter'
+import { credentialsSchema } from '@/validations'
 
 const execAsync = util.promisify(exec)
 
@@ -155,12 +156,27 @@ export async function launchInstance(
   username: string,
   password: string,
 ): Promise<void> {
+  // BACKEND VALIDATION: Never trust frontend data to be safe.
+  const parsedCredentials = credentialsSchema.safeParse({ username, password })
+  if (!parsedCredentials.success) {
+    await updateStatus(id, {
+      message: `Security Error: ${parsedCredentials.error.message}`,
+      progress: 0,
+      isProcessing: false,
+    })
+    return
+  }
+
+  // Extract the sanitized, validated variables safely
+  const safeUsername = parsedCredentials.data.username
+  const safePassword = parsedCredentials.data.password
+
   await updateStatus(id, {
     os: osName,
     cpus,
     ram,
     disk,
-    username, // Save username for the UI
+    username: safeUsername, // Save safe username for the UI
     message: 'Initializing...',
     progress: 0,
     isProcessing: true,
@@ -274,7 +290,7 @@ cpus: ${cpus}
 memory: "${ram}MiB"
 disk: "${disk}GiB"
 user:
-  name: "${username}"
+  name: "${safeUsername}"
 mounts: []
 ssh:
   loadDotSSHPubKeys: false # PREVENT Lima from auto-injecting your Mac's SSH keys
@@ -282,8 +298,11 @@ provision:
 - mode: system
   script: |
     #!/bin/bash
-    # Set the user password
-    echo "${username}:${password}" | chpasswd
+    # SANITIZATION: Set the user password securely using a Quoted Heredoc ('EOF_PASS')
+    # This completely neutralizes Bash command injection from special characters
+    cat << 'EOF_PASS' | chpasswd
+    ${safeUsername}:${safePassword}
+    EOF_PASS
     
     # Remove cloud-init's block on passwords
     rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf

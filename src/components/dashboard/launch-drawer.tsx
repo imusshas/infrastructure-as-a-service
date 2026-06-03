@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Select } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
+import { credentialsSchema } from '@/validations'
 
 export type LaunchDrawerProps = {
   limits: SystemLimits
@@ -63,7 +64,17 @@ export const LaunchDrawer = ({
   const safeUsername = username ?? ''
   const safePassword = password ?? ''
 
-  const isFormValid = safeUsername.trim() !== '' && safePassword.trim() !== ''
+  // Validate credentials in real-time
+  const validationResult = credentialsSchema.safeParse({
+    username: safeUsername,
+    password: safePassword,
+  })
+
+  const isFormValid = validationResult.success
+  const formErrors = validationResult.success
+    ? {}
+    : validationResult.error.flatten().fieldErrors
+
   const isLaunchDisabled =
     isHardwareIncapable || isGlobalProcessing || !isFormValid
 
@@ -183,7 +194,7 @@ export const LaunchDrawer = ({
                   type="text"
                   required={true}
                   autoComplete="username"
-                  error={false}
+                  error={!!formErrors.username}
                   aria-label="Username"
                   onBlur={() => {
                     return
@@ -191,12 +202,17 @@ export const LaunchDrawer = ({
                   onPaste={() => {
                     return
                   }}
-                  value={safeUsername} // FIX: Ensure it doesn't switch to uncontrolled input
+                  value={safeUsername}
                   onChange={(e) => setUsername(e.target.value)}
                   disabled={isHardwareIncapable || isGlobalProcessing}
                   placeholder="e.g. ubuntu"
                   shape="capsule"
                 />
+                {formErrors.username && (
+                  <p className="text-error mt-1.5 ml-3 text-xs font-medium">
+                    {formErrors.username[0]}
+                  </p>
+                )}
               </div>
               <div className="w-full">
                 <label
@@ -209,7 +225,7 @@ export const LaunchDrawer = ({
                   name="password"
                   required={true}
                   autoComplete="new-password"
-                  error={false}
+                  error={!!formErrors.password}
                   aria-label="Password"
                   onBlur={() => {
                     return
@@ -217,12 +233,17 @@ export const LaunchDrawer = ({
                   onPaste={() => {
                     return
                   }}
-                  value={safePassword} // FIX: Ensure it doesn't switch to uncontrolled input
+                  value={safePassword}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={isHardwareIncapable || isGlobalProcessing}
                   placeholder="Secure password"
                   shape="capsule"
                 />
+                {formErrors.password && (
+                  <p className="text-error mt-1.5 ml-3 text-xs font-medium">
+                    {formErrors.password[0]}
+                  </p>
+                )}
               </div>
             </div>
 
