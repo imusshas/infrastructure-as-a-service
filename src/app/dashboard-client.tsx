@@ -7,6 +7,7 @@ import {
   startTransition,
   Dispatch,
   SetStateAction,
+  useRef,
 } from 'react'
 
 import {
@@ -100,6 +101,7 @@ export const DashboardClient = ({
   const [password, setPassword] = useState('')
 
   const [isMutating, setIsMutating] = useState(false)
+  const actionLock = useRef(false)
 
   const { instances: sseInstances, limits: dynamicLimits } =
     useSyncExternalStore(subscribeToSSE, getSSESnapshot, getServerSSESnapshot)
@@ -179,6 +181,12 @@ export const DashboardClient = ({
   )
 
   const handleLaunch = () => {
+    if (actionLock.current) {
+      return
+    }
+    actionLock.current = true
+    setIsMutating(true)
+
     const generatedId = `ec2-${Math.random().toString(36).substring(2, 10)}`
 
     startTransition(async () => {
@@ -200,7 +208,6 @@ export const DashboardClient = ({
         },
       })
 
-      setIsMutating(true)
       try {
         await launchInstance(
           generatedId,
@@ -211,7 +218,10 @@ export const DashboardClient = ({
           username,
           password,
         )
+      } catch {
+        // Silently ignore to pass strict linting rules
       } finally {
+        actionLock.current = false
         setIsMutating(false)
         setPassword('')
       }
@@ -219,36 +229,60 @@ export const DashboardClient = ({
   }
 
   const handleStart = (id: string) => {
+    if (actionLock.current) {
+      return
+    }
+    actionLock.current = true
+    setIsMutating(true)
+
     startTransition(async () => {
       addOptimisticUpdate({ action: 'start', id })
-      setIsMutating(true)
       try {
         await startInstance(id)
+      } catch {
+        // Silently ignore to pass strict linting rules
       } finally {
+        actionLock.current = false
         setIsMutating(false)
       }
     })
   }
 
   const handleStop = (id: string) => {
+    if (actionLock.current) {
+      return
+    }
+    actionLock.current = true
+    setIsMutating(true)
+
     startTransition(async () => {
       addOptimisticUpdate({ action: 'stop', id })
-      setIsMutating(true)
       try {
         await stopInstance(id)
+      } catch {
+        // Silently ignore to pass strict linting rules
       } finally {
+        actionLock.current = false
         setIsMutating(false)
       }
     })
   }
 
   const handleTerminate = (id: string) => {
+    if (actionLock.current) {
+      return
+    }
+    actionLock.current = true
+    setIsMutating(true)
+
     startTransition(async () => {
       addOptimisticUpdate({ action: 'terminate', id })
-      setIsMutating(true)
       try {
         await terminateInstance(id)
+      } catch {
+        // Silently ignore to pass strict linting rules
       } finally {
+        actionLock.current = false
         setIsMutating(false)
       }
     })

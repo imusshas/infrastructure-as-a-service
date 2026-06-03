@@ -84,15 +84,21 @@ export async function startInstance(id: string): Promise<void> {
 
   try {
     await execAsync(`${LIMACTL} start ${id}`)
-  } catch {
-    // Ignore start errors
-  }
 
-  await updateStatus(id, {
-    message: `Status: Running`,
-    progress: 0,
-    isProcessing: false,
-  })
+    await updateStatus(id, {
+      message: `Status: Running`,
+      progress: 0,
+      isProcessing: false,
+    })
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    await updateStatus(id, {
+      message: `Start Error: ${errorMessage}`,
+      progress: 0,
+      isProcessing: false,
+    })
+    throw error
+  }
 }
 
 export async function stopInstance(id: string): Promise<void> {
@@ -105,15 +111,21 @@ export async function stopInstance(id: string): Promise<void> {
 
   try {
     await execAsync(`${LIMACTL} stop ${id}`)
-  } catch {
-    // Ignore stop errors if already stopped
-  }
 
-  await updateStatus(id, {
-    message: 'Status: Stopped',
-    progress: 0,
-    isProcessing: false,
-  })
+    await updateStatus(id, {
+      message: 'Status: Stopped',
+      progress: 0,
+      isProcessing: false,
+    })
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    await updateStatus(id, {
+      message: `Stop Error: ${errorMessage}`,
+      progress: 0,
+      isProcessing: false,
+    })
+    throw error
+  }
 }
 
 export async function terminateInstance(id: string): Promise<void> {
@@ -127,6 +139,7 @@ export async function terminateInstance(id: string): Promise<void> {
   try {
     await execAsync(`${LIMACTL} delete ${id} --force`)
 
+    // Only cleanup files and emit if the deletion ACTUALLY succeeded
     const configFile = path.join(CONFIG_DIR, `${id}.yaml`)
     if (fs.existsSync(configFile)) {
       await fsp.unlink(configFile).catch(() => {
@@ -142,8 +155,14 @@ export async function terminateInstance(id: string): Promise<void> {
     }
 
     appEmitter.emit('status-updated')
-  } catch {
-    // Ignore termination errors if instance doesn't exist
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    await updateStatus(id, {
+      message: `Terminate Error: ${errorMessage}`,
+      progress: 0,
+      isProcessing: false,
+    })
+    throw error
   }
 }
 
@@ -156,7 +175,6 @@ export async function launchInstance(
   username: string,
   password: string,
 ): Promise<void> {
-  // BACKEND VALIDATION: Never trust frontend data to be safe.
   const parsedCredentials = credentialsSchema.safeParse({ username, password })
   if (!parsedCredentials.success) {
     await updateStatus(id, {
@@ -164,10 +182,9 @@ export async function launchInstance(
       progress: 0,
       isProcessing: false,
     })
-    return
+    throw new Error('Validation failed')
   }
 
-  // Extract the sanitized, validated variables safely
   const safeUsername = parsedCredentials.data.username
   const safePassword = parsedCredentials.data.password
 
@@ -176,7 +193,7 @@ export async function launchInstance(
     cpus,
     ram,
     disk,
-    username: safeUsername, // Save safe username for the UI
+    username: safeUsername,
     message: 'Initializing...',
     progress: 0,
     isProcessing: true,
@@ -293,21 +310,17 @@ user:
   name: "${safeUsername}"
 mounts: []
 ssh:
-  loadDotSSHPubKeys: false # PREVENT Lima from auto-injecting your Mac's SSH keys
+  loadDotSSHPubKeys: false
 provision:
 - mode: system
   script: |
     #!/bin/bash
-    # SANITIZATION: Set the user password securely using a Quoted Heredoc ('EOF_PASS')
-    # This completely neutralizes Bash command injection from special characters
     cat << 'EOF_PASS' | chpasswd
     ${safeUsername}:${safePassword}
     EOF_PASS
     
-    # Remove cloud-init's block on passwords
     rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf
     
-    # Ensure Password Auth is explicitly allowed
     mkdir -p /etc/ssh/sshd_config.d
     cat <<EOF > /etc/ssh/sshd_config.d/00-allow-pass.conf
     PasswordAuthentication yes
@@ -347,12 +360,13 @@ provision:
       progress: 0,
       isProcessing: false,
     })
-  } catch (error: unknown) {
+  } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
     await updateStatus(id, {
-      message: `Error: ${errorMessage}`,
+      message: `Launch Error: ${errorMessage}`,
       progress: 0,
       isProcessing: false,
     })
+    throw error
   }
 }
