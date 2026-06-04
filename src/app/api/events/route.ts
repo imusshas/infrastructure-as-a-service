@@ -1,6 +1,6 @@
 import { headers } from 'next/headers'
 
-import { getAppStatus, getSystemLimits } from '@/dal'
+import { getAppStatus, getSystemLimits } from '@/dal/compute'
 import { appEmitter } from '@/emitter'
 
 export const GET = async (request: Request): Promise<Response> => {

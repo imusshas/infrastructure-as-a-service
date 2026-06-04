@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-import { deleteCacheFiles } from '@/actions'
+import { deleteCacheFiles } from '@/actions/compute'
 import { CacheFile } from '@/components/dashboard/types'
 import { Button } from '@/components/ui/button'
 import {

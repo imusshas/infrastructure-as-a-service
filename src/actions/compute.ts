@@ -9,8 +9,9 @@ import path from 'path'
 import util from 'util'
 
 import { LIMACTL, CACHE_DIR, CONFIG_DIR, STATUS_DIR } from '@/constants'
+import { protectAction } from '@/dal/session'
 import { appEmitter } from '@/emitter'
-import { credentialsSchema } from '@/validations'
+import { credentialsSchema } from '@/schema/compute'
 
 const execAsync = util.promisify(exec)
 
@@ -75,6 +76,7 @@ export async function deleteCacheFiles(filesToDelete: string[]): Promise<void> {
 }
 
 export async function startInstance(id: string): Promise<void> {
+  await protectAction()
   await updateStatus(id, {
     message: 'Booting instance...',
     progress: 100,
@@ -102,6 +104,7 @@ export async function startInstance(id: string): Promise<void> {
 }
 
 export async function stopInstance(id: string): Promise<void> {
+  await protectAction()
   await updateStatus(id, {
     message: 'Stopping Instance...',
     progress: 100,
@@ -129,6 +132,7 @@ export async function stopInstance(id: string): Promise<void> {
 }
 
 export async function terminateInstance(id: string): Promise<void> {
+  await protectAction()
   await updateStatus(id, {
     message: 'Terminating Instance...',
     progress: 100,
@@ -175,6 +179,7 @@ export async function launchInstance(
   username: string,
   password: string,
 ): Promise<void> {
+  await protectAction()
   const parsedCredentials = credentialsSchema.safeParse({ username, password })
   if (!parsedCredentials.success) {
     await updateStatus(id, {

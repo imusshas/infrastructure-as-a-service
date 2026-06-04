@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
-
 import '@/app/globals.css'
+import { Suspense } from 'react'
+
 import { Providers } from '@/app/providers'
 import { Header } from '@/components/web/header'
+import { HeaderSkeleton } from '@/components/web/header-skeleton'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -32,7 +34,9 @@ const RootLayout = ({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full">
         <Providers theme={'system'}>
-          <Header />
+          <Suspense fallback={<HeaderSkeleton />}>
+            <Header />
+          </Suspense>
           <main className="layout-horizontal">{children}</main>
         </Providers>
       </body>

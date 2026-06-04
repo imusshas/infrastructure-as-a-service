@@ -15,7 +15,7 @@ import {
   startInstance,
   stopInstance,
   terminateInstance,
-} from '@/actions'
+} from '@/actions/compute'
 import { CacheManager } from '@/components/dashboard/cache-manager'
 import { InstanceTable } from '@/components/dashboard/instance-table'
 import { LaunchDrawer } from '@/components/dashboard/launch-drawer'

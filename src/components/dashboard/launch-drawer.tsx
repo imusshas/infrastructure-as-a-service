@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Select } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
-import { credentialsSchema } from '@/validations'
+import { credentialsSchema } from '@/schema/compute'
 
 export type LaunchDrawerProps = {
   limits: SystemLimits
