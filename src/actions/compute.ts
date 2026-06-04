@@ -8,6 +8,8 @@ import https from 'https'
 import path from 'path'
 import util from 'util'
 
+import { revalidatePath } from 'next/cache'
+
 import { LIMACTL, CACHE_DIR, CONFIG_DIR, STATUS_DIR } from '@/constants'
 import { protectAction } from '@/dal/session'
 import { appEmitter } from '@/emitter'
@@ -101,6 +103,8 @@ export async function startInstance(id: string): Promise<void> {
     })
     throw error
   }
+
+  revalidatePath('/')
 }
 
 export async function stopInstance(id: string): Promise<void> {
@@ -129,6 +133,8 @@ export async function stopInstance(id: string): Promise<void> {
     })
     throw error
   }
+
+  revalidatePath('/')
 }
 
 export async function terminateInstance(id: string): Promise<void> {
@@ -168,6 +174,8 @@ export async function terminateInstance(id: string): Promise<void> {
     })
     throw error
   }
+
+  revalidatePath('/')
 }
 
 export async function launchInstance(
@@ -374,4 +382,6 @@ provision:
     })
     throw error
   }
+
+  revalidatePath('/')
 }
