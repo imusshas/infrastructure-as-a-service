@@ -34,7 +34,12 @@ const eslintConfig = defineConfig([
     files: ['**/*.{ts,tsx,js,jsx}'],
     settings: {
       react: { version: 'detect' },
-      'import/resolver': { typescript: {} },
+      'import/resolver': {
+        typescript: {
+          alwaysTryTypes: true,
+          project: './tsconfig.json',
+        },
+      },
       tailwindcss: { config: './tailwind.config.ts' },
     },
     // Required for strict type-checking rules like strict-boolean-expressions
@@ -114,10 +119,29 @@ const eslintConfig = defineConfig([
         // Rule to block specific folders from importing from others.
         'error',
         {
+          basePath: import.meta.dirname,
           zones: [
+            // 1. "Actions, DAL, and Schema are NOT allowed to import Components"
             {
-              target: './src/components',
+              target: ['./src/actions', './src/dal', './src/schema'],
+              from: ['./src/components'],
+              message:
+                'Components can only be imported by the Next.js App router (src/app).',
+            },
+
+            // 2. "Components are NOT allowed to import App"
+            {
+              target: ['./src/components'],
               from: ['./src/app'],
+              message: 'UI Components should not import Next.js route logic.',
+            },
+
+            // 3. "DAL and Schema are NOT allowed to import Actions"
+            {
+              target: ['./src/dal', './src/schema'],
+              from: ['./src/actions'],
+              message:
+                'Data and Schema layers cannot depend on Business Logic.',
             },
           ],
         },
