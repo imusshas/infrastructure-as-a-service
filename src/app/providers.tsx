@@ -1,4 +1,5 @@
 import { ThemeProvider } from '@/components/theme/theme-provider'
+import { ProcessingProvider } from '@/contexts/processing-context'
 
 export const Providers = ({
   theme,
@@ -9,7 +10,9 @@ export const Providers = ({
 }) => {
   return (
     <>
-      <ThemeProvider initialTheme={theme}>{children}</ThemeProvider>
+      <ThemeProvider initialTheme={theme}>
+        <ProcessingProvider>{children}</ProcessingProvider>
+      </ThemeProvider>
     </>
   )
 }

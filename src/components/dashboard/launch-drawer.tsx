@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, Dispatch, SetStateAction } from 'react'
+import { useState } from 'react'
 
 import { IncDecControl } from '@/components/dashboard/inc-dec-control'
 import { SystemLimits } from '@/components/dashboard/types'
@@ -19,52 +19,52 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Select } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
+import { usePersistentState } from '@/hooks/use-persistent-state'
 import { credentialsSchema } from '@/schema/compute'
+
+export type LaunchPayload = {
+  os: string
+  cpu: number
+  ram: number
+  disk: number
+  username: string
+  password: string
+}
 
 export type LaunchDrawerProps = {
   limits: SystemLimits
-  os: string
-  setOs: Dispatch<SetStateAction<string>>
-  safeRam: number
-  setRam: Dispatch<SetStateAction<number>>
-  safeCpu: number
-  setCpu: Dispatch<SetStateAction<number>>
-  safeDisk: number
-  setDisk: Dispatch<SetStateAction<number>>
-  username: string
-  setUsername: Dispatch<SetStateAction<string>>
-  password: string
-  setPassword: Dispatch<SetStateAction<string>>
-  onLaunch: () => void
+  onLaunch: (payload: LaunchPayload) => void
   isHardwareIncapable: boolean
   isGlobalProcessing: boolean
 }
 
 export const LaunchDrawer = ({
   limits,
-  os,
-  setOs,
-  safeRam,
-  setRam,
-  safeCpu,
-  setCpu,
-  safeDisk,
-  setDisk,
-  username,
-  setUsername,
-  password,
-  setPassword,
   onLaunch,
   isHardwareIncapable,
   isGlobalProcessing,
 }: LaunchDrawerProps) => {
   const [open, setOpen] = useState(false)
 
-  // FIX: Safely fallback to an empty string to prevent .trim() from crashing on undefined/null
+  // Localized State
+  const [os, setOs] = usePersistentState('iaas_os', 'Ubuntu 24.04 LTS')
+  const [ram, setRam] = usePersistentState('iaas_ram', 2048)
+  const [cpu, setCpu] = usePersistentState('iaas_cpu', 2)
+  const [disk, setDisk] = usePersistentState('iaas_disk', limits.DISK_MINIMUM)
+  const [username, setUsername] = usePersistentState('iaas_username', 'ubuntu')
+  const [password, setPassword] = useState('')
+
+  // Safe Value Calculations
+  const safeRam = Math.min(Math.max(ram, limits.RAM_MINIMUM), limits.maxRam)
+  const safeCpu = Math.min(Math.max(cpu, limits.CPU_MINIMUM), limits.cpus)
+  const safeDisk = Math.min(
+    Math.max(disk, limits.DISK_MINIMUM),
+    limits.diskLimit,
+  )
+
   const safeUsername = username ?? ''
   const safePassword = password ?? ''
 
-  // Validate credentials in real-time
   const validationResult = credentialsSchema.safeParse({
     username: safeUsername,
     password: safePassword,
@@ -80,7 +80,15 @@ export const LaunchDrawer = ({
 
   const executeLaunch = () => {
     setOpen(false)
-    onLaunch()
+    onLaunch({
+      os,
+      cpu: safeCpu,
+      ram: safeRam,
+      disk: safeDisk,
+      username: safeUsername,
+      password: safePassword,
+    })
+    setPassword('') // Reset password locally after launch triggers
   }
 
   return (
@@ -178,7 +186,6 @@ export const LaunchDrawer = ({
               </Select>
             </div>
 
-            {/* Credentials Section */}
             <div className="flex w-full flex-col gap-4">
               <div className="w-full">
                 <label

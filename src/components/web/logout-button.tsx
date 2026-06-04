@@ -1,25 +1,35 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { startTransition, useState } from 'react'
+import { useTransition, useSyncExternalStore } from 'react'
 
 import { logout } from '@/actions/auth'
 import { Button } from '@/components/ui/button'
+import { useProcessing } from '@/contexts/processing-context'
+import {
+  subscribeToSSE,
+  getSSESnapshot,
+  getServerSSESnapshot,
+} from '@/lib/sse-store'
 
 export const LogoutButton = () => {
   const router = useRouter()
-  const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [isPending, startTransition] = useTransition()
+
+  const { isMutating } = useProcessing()
+  const { instances } = useSyncExternalStore(
+    subscribeToSSE,
+    getSSESnapshot,
+    getServerSSESnapshot,
+  )
+
+  const isServerProcessing = instances.some((inst) => inst.isProcessing)
+  const isDisabled = isPending || isMutating || isServerProcessing
 
   const handleLogout = () => {
-    setIsLoggingOut(true)
-
     startTransition(async () => {
-      try {
-        await logout()
-        router.push('/login')
-      } finally {
-        setIsLoggingOut(false)
-      }
+      await logout()
+      router.push('/login')
     })
   }
 
@@ -28,8 +38,8 @@ export const LogoutButton = () => {
       intent="error"
       shape="capsule"
       onClick={handleLogout}
-      disabled={isLoggingOut}>
-      {isLoggingOut ? 'Logging out...' : 'Log out'}
+      disabled={isDisabled}>
+      {isPending ? 'Logging out...' : 'Log out'}
     </Button>
   )
 }

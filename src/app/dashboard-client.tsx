@@ -2,12 +2,10 @@
 
 import {
   useState,
-  useSyncExternalStore,
   useOptimistic,
   startTransition,
-  Dispatch,
-  SetStateAction,
   useRef,
+  useSyncExternalStore,
 } from 'react'
 
 import {
@@ -18,98 +16,30 @@ import {
 } from '@/actions/compute'
 import { CacheManager } from '@/components/dashboard/cache-manager'
 import { InstanceTable } from '@/components/dashboard/instance-table'
-import { LaunchDrawer } from '@/components/dashboard/launch-drawer'
+import {
+  LaunchDrawer,
+  LaunchPayload,
+} from '@/components/dashboard/launch-drawer'
 import { SystemLimits, InstanceData } from '@/components/dashboard/types'
-
-type OrchestratorState = {
-  instances: InstanceData[]
-  limits: SystemLimits | null
-}
-
-let sseState: OrchestratorState = { instances: [], limits: null }
-
-const subscribeToSSE = (callback: () => void) => {
-  const eventSource = new EventSource('/api/events')
-
-  eventSource.onmessage = (event) => {
-    sseState = JSON.parse(event.data)
-    callback()
-  }
-
-  eventSource.onerror = () => {
-    callback()
-  }
-
-  return () => eventSource.close()
-}
-
-const getSSESnapshot = () => sseState
-const getServerSSESnapshot = () => sseState
-
-const usePersistentState = <T,>(
-  key: string,
-  initialValue: T,
-): [T, Dispatch<SetStateAction<T>>] => {
-  const subscribe = (callback: () => void) => {
-    window.addEventListener('storage', callback)
-    window.addEventListener(`local-storage-${key}`, callback)
-    return () => {
-      window.removeEventListener('storage', callback)
-      window.removeEventListener(`local-storage-${key}`, callback)
-    }
-  }
-
-  const getSnapshot = () =>
-    localStorage.getItem(key) ?? JSON.stringify(initialValue)
-  const getServerSnapshot = () => JSON.stringify(initialValue)
-
-  const storeValue = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getServerSnapshot,
-  )
-
-  const setValue = (val: SetStateAction<T>) => {
-    const current = JSON.parse(
-      localStorage.getItem(key) ?? JSON.stringify(initialValue),
-    )
-    const newValue =
-      typeof val === 'function' ? (val as (prevState: T) => T)(current) : val
-
-    localStorage.setItem(key, JSON.stringify(newValue))
-    window.dispatchEvent(new Event(`local-storage-${key}`))
-    window.dispatchEvent(new Event('storage'))
-  }
-
-  return [JSON.parse(storeValue), setValue]
-}
+import { useProcessing } from '@/contexts/processing-context'
+import {
+  subscribeToSSE,
+  getSSESnapshot,
+  getServerSSESnapshot,
+} from '@/lib/sse-store'
 
 export const DashboardClient = ({
   limits: initialLimits,
 }: {
   limits: SystemLimits
 }) => {
-  const [os, setOs] = usePersistentState('iaas_os', 'Ubuntu 24.04 LTS')
-  const [ram, setRam] = usePersistentState('iaas_ram', 2048)
-  const [cpu, setCpu] = usePersistentState('iaas_cpu', 2)
-  const [disk, setDisk] = usePersistentState(
-    'iaas_disk',
-    initialLimits.DISK_MINIMUM,
-  )
-
-  const [username, setUsername] = usePersistentState('iaas_username', 'ubuntu')
-  const [password, setPassword] = useState('')
-
-  const [isMutating, setIsMutating] = useState(false)
+  const { isMutating, setIsMutating } = useProcessing()
   const actionLock = useRef(false)
-
-  // Blacklist to permanently hide deleted instances before SSE catches up
   const [terminatedIds, setTerminatedIds] = useState<Set<string>>(new Set())
 
   const { instances: sseInstances, limits: dynamicLimits } =
     useSyncExternalStore(subscribeToSSE, getSSESnapshot, getServerSSESnapshot)
 
-  // Inline filter: The React Compiler handles memoization automatically
   const activeInstances = sseInstances.filter(
     (inst) => !terminatedIds.has(inst.id),
   )
@@ -175,20 +105,15 @@ export const DashboardClient = ({
 
   const activeLimits = dynamicLimits ?? initialLimits
 
-  const safeRam = Math.min(
-    Math.max(ram, activeLimits.RAM_MINIMUM),
-    activeLimits.maxRam,
-  )
-  const safeCpu = Math.min(
-    Math.max(cpu, activeLimits.CPU_MINIMUM),
-    activeLimits.cpus,
-  )
-  const safeDisk = Math.min(
-    Math.max(disk, activeLimits.DISK_MINIMUM),
-    activeLimits.diskLimit,
-  )
-
-  const handleLaunch = () => {
+  // We now receive the final calculated data directly from the LaunchDrawer!
+  const handleLaunch = ({
+    os,
+    cpu,
+    ram,
+    disk,
+    username,
+    password,
+  }: LaunchPayload) => {
     if (actionLock.current) {
       return
     }
@@ -204,9 +129,9 @@ export const DashboardClient = ({
         payload: {
           id: generatedId,
           os,
-          cpus: safeCpu,
-          ram: safeRam,
-          disk: safeDisk,
+          cpus: cpu,
+          ram: ram,
+          disk: disk,
           state: 'Provisioning',
           message: 'Initializing...',
           progress: 0,
@@ -220,9 +145,9 @@ export const DashboardClient = ({
         await launchInstance(
           generatedId,
           os,
-          safeCpu,
-          safeRam,
-          safeDisk,
+          cpu,
+          ram,
+          disk,
           username,
           password,
         )
@@ -231,7 +156,6 @@ export const DashboardClient = ({
       } finally {
         actionLock.current = false
         setIsMutating(false)
-        setPassword('')
       }
     })
   }
@@ -248,7 +172,6 @@ export const DashboardClient = ({
       try {
         await startInstance(id)
       } catch {
-        // Silently ignore to pass strict linting rules
       } finally {
         actionLock.current = false
         setIsMutating(false)
@@ -268,7 +191,6 @@ export const DashboardClient = ({
       try {
         await stopInstance(id)
       } catch {
-        // Silently ignore to pass strict linting rules
       } finally {
         actionLock.current = false
         setIsMutating(false)
@@ -287,12 +209,8 @@ export const DashboardClient = ({
       addOptimisticUpdate({ action: 'terminate', id })
       try {
         await terminateInstance(id)
-
-        // Add to blacklist only when the backend confirms successful deletion.
-        // This ensures the ghost UI is instantly hidden.
         setTerminatedIds((prev) => new Set(prev).add(id))
       } catch {
-        // Silently ignore. Optimistic UI drops, revealing the true state.
       } finally {
         actionLock.current = false
         setIsMutating(false)
@@ -322,20 +240,10 @@ export const DashboardClient = ({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <CacheManager disabled={isGlobalProcessing} />
+
+          {/* Look how much cleaner this prop injection is! */}
           <LaunchDrawer
             limits={activeLimits}
-            os={os}
-            setOs={setOs}
-            username={username}
-            setUsername={setUsername}
-            password={password}
-            setPassword={setPassword}
-            safeRam={safeRam}
-            setRam={setRam}
-            safeCpu={safeCpu}
-            setCpu={setCpu}
-            safeDisk={safeDisk}
-            setDisk={setDisk}
             onLaunch={handleLaunch}
             isHardwareIncapable={isHardwareIncapable}
             isGlobalProcessing={isGlobalProcessing}
